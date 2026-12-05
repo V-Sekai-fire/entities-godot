@@ -33,6 +33,7 @@
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
+
 #include "modules/modules_enabled.gen.h" // For sqlite.
 
 #ifdef MODULE_SQLITE_ENABLED
