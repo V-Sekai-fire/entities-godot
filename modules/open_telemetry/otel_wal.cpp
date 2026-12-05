@@ -30,6 +30,8 @@
 
 #include "otel_wal.h"
 
+#ifdef MODULE_SQLITE_ENABLED
+
 #include "../sqlite/src/godot_sqlite.h"
 
 #include "core/os/os.h"
@@ -130,3 +132,26 @@ bool OTelWAL::remove(const String &p_id) {
 	q->execute(args);
 	return true;
 }
+
+#else // !MODULE_SQLITE_ENABLED
+
+bool OTelWAL::open(const String &p_path) {
+	return false;
+}
+
+void OTelWAL::close() {
+}
+
+bool OTelWAL::write(const String &p_signal, const String &p_id, const String &p_payload) {
+	return false;
+}
+
+Vector<OTelWAL::Row> OTelWAL::read_all() {
+	return Vector<Row>();
+}
+
+bool OTelWAL::remove(const String &p_id) {
+	return false;
+}
+
+#endif // MODULE_SQLITE_ENABLED
