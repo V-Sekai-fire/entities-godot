@@ -93,8 +93,8 @@ if env["builtin_libjpeg_turbo"]:
         # Configure for web platform compatibility
         if env["platform"] == "web":
             env_bit_depth.Append(CPPDEFINES=["NO_GETENV"])
-            # Enable emscripten setjmp/longjmp support
-            env_bit_depth.Append(CCFLAGS=["-sSUPPORT_LONGJMP='emscripten'"])
+            # Use the wasm setjmp/longjmp mode: the emscripten mode cannot sit beside -fwasm-exceptions.
+            env_bit_depth.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
         env_bit_depth.add_source_files(thirdparty_obj, source_paths(thirdparty_sources_by_bits[bit_depth]))
 
@@ -107,8 +107,8 @@ if env["builtin_libjpeg_turbo"]:
     # Configure for web platform compatibility
     if env["platform"] == "web":
         env_thirdparty.Append(CPPDEFINES=["NO_GETENV"])
-        # Enable emscripten setjmp/longjmp support
-        env_thirdparty.Append(CCFLAGS=["-sSUPPORT_LONGJMP='emscripten'"])
+        # Use the wasm setjmp/longjmp mode: the emscripten mode cannot sit beside -fwasm-exceptions.
+        env_thirdparty.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
     env_thirdparty.add_source_files(thirdparty_obj, source_paths(thirdparty_sources_common))
     env.modules_sources += thirdparty_obj

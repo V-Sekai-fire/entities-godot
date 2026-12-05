@@ -71,8 +71,8 @@ if env["builtin_freetype"]:
     # Configure longjmp for web platform compatibility
     if env["platform"] == "web":
         env_freetype.Append(CPPDEFINES=["FT_CONFIG_OPTION_ERROR_STRINGS"])
-        # Enable emscripten setjmp/longjmp support
-        env_freetype.Append(CCFLAGS=["-sSUPPORT_LONGJMP='emscripten'"])
+        # Use the wasm setjmp/longjmp mode: the emscripten mode cannot sit beside -fwasm-exceptions.
+        env_freetype.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
     # Also requires libpng headers
     if env["builtin_libpng"]:

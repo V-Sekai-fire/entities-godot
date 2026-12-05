@@ -39,8 +39,8 @@ if env["builtin_libpng"]:
 
     # Configure setjmp/longjmp for web platform compatibility
     if env["platform"] == "web":
-        # Enable emscripten setjmp/longjmp support instead of disabling it
-        env_thirdparty.Append(CCFLAGS=["-sSUPPORT_LONGJMP='emscripten'"])
+        # Keep setjmp/longjmp, in the wasm mode: the emscripten mode cannot sit beside -fwasm-exceptions.
+        env_thirdparty.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
     env_thirdparty.add_source_files(thirdparty_obj, thirdparty_sources)
 
