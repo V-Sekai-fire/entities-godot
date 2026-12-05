@@ -1,0 +1,26 @@
+# The browser WebTransport glue of modules/http3, run under Node against a fake WebTransport.
+# Its own workflow: it needs no engine build, and it stays outside runner.yml, so the assembler
+# merges it with no conflict.
+name: 🌐 http3 web glue
+on:
+  push:
+    paths:
+      - modules/http3/**
+      - .github/workflows/http3_web_glue.yml
+  pull_request:
+    paths:
+      - modules/http3/**
+      - .github/workflows/http3_web_glue.yml
+  workflow_dispatch:
+
+jobs:
+  web-glue:
+    name: WebTransport glue under Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test modules/http3/tests/web/quic_web_glue.test.mjs

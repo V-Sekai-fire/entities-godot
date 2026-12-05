@@ -135,6 +135,36 @@ public:
 	// Called by the backend when WT stream data arrives (reliable).
 	void _push_wt_incoming_stream(const uint8_t *p_bytes, size_t p_len, int p_from = 1, int p_channel = 0);
 
+	// Direct datagram and stream calls for a client that frames its own protocol: each reliable
+	// request on its own bidirectional stream, with the reply on that stream. Only the web
+	// backend fills these in; elsewhere the calls return ERR_UNAVAILABLE.
+	struct ClientStreamBackend {
+		// p_certificate_hashes: comma-separated base64url SHA-256 hashes, possibly empty.
+		void *(*connect_to_url)(WebTransportPeer *p_peer, const String &p_url, const String &p_certificate_hashes) = nullptr;
+		int (*get_available_datagram_count)(void *p_context) = nullptr;
+		PackedByteArray (*get_datagram)(void *p_context) = nullptr;
+		int (*open_bidirectional_stream)(void *p_context) = nullptr;
+		Error (*stream_write)(void *p_context, int p_stream_id, const uint8_t *p_bytes, int p_length) = nullptr;
+		Error (*stream_finish)(void *p_context, int p_stream_id) = nullptr;
+		int (*stream_get_available_bytes)(void *p_context, int p_stream_id) = nullptr;
+		PackedByteArray (*stream_read)(void *p_context, int p_stream_id) = nullptr;
+		bool (*stream_is_finished)(void *p_context, int p_stream_id) = nullptr;
+		void (*stream_close)(void *p_context, int p_stream_id) = nullptr;
+	};
+	static ClientStreamBackend client_stream_backend;
+
+	Error connect_to_url(const String &p_url, const PackedStringArray &p_certificate_hashes);
+	Error send_datagram(const PackedByteArray &p_data);
+	int get_available_datagram_count() const;
+	PackedByteArray get_datagram();
+	int open_bidirectional_stream();
+	Error stream_write(int p_stream_id, const PackedByteArray &p_data);
+	Error stream_finish(int p_stream_id);
+	int stream_get_available_bytes(int p_stream_id) const;
+	PackedByteArray stream_read(int p_stream_id);
+	bool stream_is_finished(int p_stream_id) const;
+	void stream_close(int p_stream_id);
+
 	// In-process echo server for loopback testing.
 	static Error (*start_echo_server_func)(int port);
 	static void (*stop_echo_server_func)();

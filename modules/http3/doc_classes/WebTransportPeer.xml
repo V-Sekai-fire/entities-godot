@@ -35,10 +35,35 @@
 		peer.create_client("127.0.0.1", 54370, "/wt")
 		[/gdscript]
 		[/codeblocks]
+
+		[b]Web client with its own framing:[/b] on the web platform, [method connect_to_url] accepts the server's certificate hashes, and each reliable request can use its own bidirectional stream with the reply on that stream.
+		[codeblocks]
+		[gdscript]
+		var peer = WebTransportPeer.new()
+		peer.connect_to_url("https://127.0.0.1:4433/wt", PackedStringArray([hash_base64url]))
+		# Once get_connection_status() is CONNECTION_CONNECTED:
+		var stream_id = peer.open_bidirectional_stream()
+		peer.stream_write(stream_id, request)
+		peer.stream_finish(stream_id)
+		# Each frame:
+		reply.append_array(peer.stream_read(stream_id))
+		if peer.stream_is_finished(stream_id):
+		    peer.stream_close(stream_id)
+		[/gdscript]
+		[/codeblocks]
 	</description>
 	<tutorials>
 	</tutorials>
 	<methods>
+		<method name="connect_to_url">
+			<return type="int" enum="Error" />
+			<param index="0" name="url" type="String" />
+			<param index="1" name="certificate_hashes" type="PackedStringArray" default="PackedStringArray()" />
+			<description>
+				Opens a WebTransport session to [param url], for example [code]"https://127.0.0.1:4433/wt"[/code]. Each entry of [param certificate_hashes] is the base64url SHA-256 hash of a server certificate the browser accepts in place of a certificate authority, as in a discovery document [code]{"serverCertificateHashes":[{"algorithm":"sha-256","value":"&lt;base64url&gt;"}]}[/code].
+				The session opens asynchronously: poll [method MultiplayerPeer.get_connection_status] until it is [constant MultiplayerPeer.CONNECTION_CONNECTED]. Only the web platform implements this; elsewhere it returns [constant ERR_UNAVAILABLE].
+			</description>
+		</method>
 		<method name="create_client">
 			<return type="int" enum="Error" />
 			<param index="0" name="host" type="String" />
@@ -63,10 +88,78 @@
 				[b]Note:[/b] Only one server instance is supported at a time.
 			</description>
 		</method>
+		<method name="get_available_datagram_count" qualifiers="const">
+			<return type="int" />
+			<description>
+				Returns the number of received datagrams waiting in the queue. The queue keeps the newest 256 and drops the oldest. Only the web platform implements this; elsewhere it returns [code]0[/code].
+			</description>
+		</method>
+		<method name="get_datagram">
+			<return type="PackedByteArray" />
+			<description>
+				Removes the oldest received datagram from the queue and returns it, or an empty array if the queue is empty.
+			</description>
+		</method>
 		<method name="get_quic" qualifiers="const">
 			<return type="QUICClient" />
 			<description>
 				Returns the underlying [QUICClient] used by this peer, or [code]null[/code] if the session is using the WebTransport session backend (the common case after [method create_client]).
+			</description>
+		</method>
+		<method name="open_bidirectional_stream">
+			<return type="int" />
+			<description>
+				Opens a bidirectional stream on the open session and returns its id, or [code]-1[/code] on failure. The browser creates the stream asynchronously; [method stream_write] and [method stream_finish] calls made before that are sent in order once it exists. Only the web platform implements this; elsewhere it returns [code]-1[/code].
+			</description>
+		</method>
+		<method name="send_datagram">
+			<return type="int" enum="Error" />
+			<param index="0" name="data" type="PackedByteArray" />
+			<description>
+				Sends [param data] as one unreliable datagram on the open session. Returns [constant ERR_UNCONFIGURED] if the session is not open.
+			</description>
+		</method>
+		<method name="stream_close">
+			<return type="void" />
+			<param index="0" name="stream_id" type="int" />
+			<description>
+				Stops reading and writing [param stream_id] and forgets it. Call it once the reply is read.
+			</description>
+		</method>
+		<method name="stream_finish">
+			<return type="int" enum="Error" />
+			<param index="0" name="stream_id" type="int" />
+			<description>
+				Ends the sending side of [param stream_id] after the data already written, so the server knows the request is complete.
+			</description>
+		</method>
+		<method name="stream_get_available_bytes" qualifiers="const">
+			<return type="int" />
+			<param index="0" name="stream_id" type="int" />
+			<description>
+				Returns the number of bytes received on [param stream_id] and not yet read.
+			</description>
+		</method>
+		<method name="stream_is_finished" qualifiers="const">
+			<return type="bool" />
+			<param index="0" name="stream_id" type="int" />
+			<description>
+				Returns [code]true[/code] once the server has finished [param stream_id], or it failed, and every received byte has been read with [method stream_read].
+			</description>
+		</method>
+		<method name="stream_read">
+			<return type="PackedByteArray" />
+			<param index="0" name="stream_id" type="int" />
+			<description>
+				Returns every byte received on [param stream_id] and not yet read.
+			</description>
+		</method>
+		<method name="stream_write">
+			<return type="int" enum="Error" />
+			<param index="0" name="stream_id" type="int" />
+			<param index="1" name="data" type="PackedByteArray" />
+			<description>
+				Queues [param data] to send on [param stream_id].
 			</description>
 		</method>
 	</methods>

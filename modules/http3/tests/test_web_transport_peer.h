@@ -144,6 +144,22 @@ TEST_CASE("[WebTransportPeer] put_packet before connect returns ERR_UNCONFIGURED
 	CHECK(peer->put_packet(&byte, 1) == ERR_UNCONFIGURED);
 }
 
+TEST_CASE("[WebTransportPeer] the direct stream calls are unavailable without the web backend") {
+	Ref<WebTransportPeer> peer;
+	peer.instantiate();
+	CHECK(peer->connect_to_url("https://127.0.0.1:4433/wt", PackedStringArray()) == ERR_UNAVAILABLE);
+	CHECK(peer->send_datagram(PackedByteArray()) == ERR_UNCONFIGURED);
+	CHECK(peer->get_available_datagram_count() == 0);
+	CHECK(peer->get_datagram().is_empty());
+	CHECK(peer->open_bidirectional_stream() == -1);
+	CHECK(peer->stream_write(1, PackedByteArray()) == ERR_UNAVAILABLE);
+	CHECK(peer->stream_finish(1) == ERR_UNAVAILABLE);
+	CHECK(peer->stream_get_available_bytes(1) == 0);
+	CHECK(peer->stream_read(1).is_empty());
+	CHECK(peer->stream_is_finished(1));
+	peer->stream_close(1);
+}
+
 TEST_CASE("[WebTransportPeer] get_unique_id is non-zero") {
 	Ref<WebTransportPeer> peer;
 	peer.instantiate();

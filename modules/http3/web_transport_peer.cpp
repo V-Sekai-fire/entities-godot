@@ -47,6 +47,7 @@ void (*WebTransportPeer::server_close_func)() = nullptr;
 Error (*WebTransportPeer::server_send_datagram_func)(int, const uint8_t *, size_t) = nullptr;
 Error (*WebTransportPeer::server_send_stream_func)(int, const uint8_t *, size_t) = nullptr;
 Error (*WebTransportPeer::server_disconnect_peer_func)(int) = nullptr;
+WebTransportPeer::ClientStreamBackend WebTransportPeer::client_stream_backend;
 
 WebTransportPeer::WebTransportPeer() {
 	unique_id = generate_unique_id();
@@ -82,6 +83,98 @@ Error WebTransportPeer::create_client(const String &p_host, int p_port, const St
 	mode = MODE_CLIENT;
 	target_peer = 1;
 	return OK;
+}
+
+Error WebTransportPeer::connect_to_url(const String &p_url, const PackedStringArray &p_certificate_hashes) {
+	if (client_stream_backend.connect_to_url == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
+	close();
+	session_ctx = client_stream_backend.connect_to_url(this, p_url, String(",").join(p_certificate_hashes));
+	if (!session_ctx) {
+		return ERR_CANT_CONNECT;
+	}
+	mode = MODE_CLIENT;
+	target_peer = 1;
+	return OK;
+}
+
+Error WebTransportPeer::send_datagram(const PackedByteArray &p_data) {
+	if (!session_ctx || send_wt_datagram_func == nullptr) {
+		return ERR_UNCONFIGURED;
+	}
+	if (get_session_state() != SESSION_OPEN) {
+		return ERR_UNCONFIGURED;
+	}
+	return send_wt_datagram_func(session_ctx, p_data.ptr(), p_data.size());
+}
+
+int WebTransportPeer::get_available_datagram_count() const {
+	if (!session_ctx || client_stream_backend.get_available_datagram_count == nullptr) {
+		return 0;
+	}
+	return client_stream_backend.get_available_datagram_count(session_ctx);
+}
+
+PackedByteArray WebTransportPeer::get_datagram() {
+	if (!session_ctx || client_stream_backend.get_datagram == nullptr) {
+		return PackedByteArray();
+	}
+	return client_stream_backend.get_datagram(session_ctx);
+}
+
+int WebTransportPeer::open_bidirectional_stream() {
+	if (client_stream_backend.open_bidirectional_stream == nullptr || !session_ctx || get_session_state() != SESSION_OPEN) {
+		return -1;
+	}
+	return client_stream_backend.open_bidirectional_stream(session_ctx);
+}
+
+Error WebTransportPeer::stream_write(int p_stream_id, const PackedByteArray &p_data) {
+	if (client_stream_backend.stream_write == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
+	if (!session_ctx) {
+		return ERR_UNCONFIGURED;
+	}
+	return client_stream_backend.stream_write(session_ctx, p_stream_id, p_data.ptr(), p_data.size());
+}
+
+Error WebTransportPeer::stream_finish(int p_stream_id) {
+	if (client_stream_backend.stream_finish == nullptr) {
+		return ERR_UNAVAILABLE;
+	}
+	if (!session_ctx) {
+		return ERR_UNCONFIGURED;
+	}
+	return client_stream_backend.stream_finish(session_ctx, p_stream_id);
+}
+
+int WebTransportPeer::stream_get_available_bytes(int p_stream_id) const {
+	if (!session_ctx || client_stream_backend.stream_get_available_bytes == nullptr) {
+		return 0;
+	}
+	return client_stream_backend.stream_get_available_bytes(session_ctx, p_stream_id);
+}
+
+PackedByteArray WebTransportPeer::stream_read(int p_stream_id) {
+	if (!session_ctx || client_stream_backend.stream_read == nullptr) {
+		return PackedByteArray();
+	}
+	return client_stream_backend.stream_read(session_ctx, p_stream_id);
+}
+
+bool WebTransportPeer::stream_is_finished(int p_stream_id) const {
+	if (!session_ctx || client_stream_backend.stream_is_finished == nullptr) {
+		return true;
+	}
+	return client_stream_backend.stream_is_finished(session_ctx, p_stream_id);
+}
+
+void WebTransportPeer::stream_close(int p_stream_id) {
+	if (session_ctx && client_stream_backend.stream_close != nullptr) {
+		client_stream_backend.stream_close(session_ctx, p_stream_id);
+	}
 }
 
 Error WebTransportPeer::create_server(int p_port, const String &p_path,
@@ -494,6 +587,17 @@ void WebTransportPeer::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("create_client", "host", "port", "path"), &WebTransportPeer::create_client, DEFVAL("/"));
 	ClassDB::bind_method(D_METHOD("create_server", "port", "path", "cert", "key"), &WebTransportPeer::create_server);
 	ClassDB::bind_method(D_METHOD("get_quic"), &WebTransportPeer::get_quic);
+	ClassDB::bind_method(D_METHOD("connect_to_url", "url", "certificate_hashes"), &WebTransportPeer::connect_to_url, DEFVAL(PackedStringArray()));
+	ClassDB::bind_method(D_METHOD("send_datagram", "data"), &WebTransportPeer::send_datagram);
+	ClassDB::bind_method(D_METHOD("get_available_datagram_count"), &WebTransportPeer::get_available_datagram_count);
+	ClassDB::bind_method(D_METHOD("get_datagram"), &WebTransportPeer::get_datagram);
+	ClassDB::bind_method(D_METHOD("open_bidirectional_stream"), &WebTransportPeer::open_bidirectional_stream);
+	ClassDB::bind_method(D_METHOD("stream_write", "stream_id", "data"), &WebTransportPeer::stream_write);
+	ClassDB::bind_method(D_METHOD("stream_finish", "stream_id"), &WebTransportPeer::stream_finish);
+	ClassDB::bind_method(D_METHOD("stream_get_available_bytes", "stream_id"), &WebTransportPeer::stream_get_available_bytes);
+	ClassDB::bind_method(D_METHOD("stream_read", "stream_id"), &WebTransportPeer::stream_read);
+	ClassDB::bind_method(D_METHOD("stream_is_finished", "stream_id"), &WebTransportPeer::stream_is_finished);
+	ClassDB::bind_method(D_METHOD("stream_close", "stream_id"), &WebTransportPeer::stream_close);
 	// close / poll / disconnect_peer / get_* are bound by MultiplayerPeer base.
 
 	BIND_ENUM_CONSTANT(MODE_NONE);
