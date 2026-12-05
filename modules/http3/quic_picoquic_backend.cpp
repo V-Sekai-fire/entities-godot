@@ -1671,8 +1671,10 @@ void unregister_quic_picoquic_backend() {
 	WebTransportPeer::server_disconnect_peer_func = nullptr;
 }
 
-#else // !GODOT_QUIC_NATIVE_BACKEND
+#elif !defined(GODOT_QUIC_WEB_BACKEND)
 
+// On web, quic_web_backend.cpp defines these. A second definition here was the one the archive
+// link took, so the web backend's object and its JS glue were never linked.
 void register_quic_picoquic_backend() {}
 void unregister_quic_picoquic_backend() {}
 
