@@ -32,6 +32,8 @@
           emscripten
           pkgs.scons
           pkgs.python3
+          # SConstruct asks pkg-config about every platform while it reads the build files.
+          pkgs.pkg-config
         ];
 
         enableParallelBuilding = true;
@@ -77,6 +79,7 @@
           emscripten
           pkgs.scons
           pkgs.python3
+          pkgs.pkg-config
           pkgs.nodejs
         ];
         # Outside the tree, so the cache never shows up as an untracked file.
