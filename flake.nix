@@ -1,0 +1,92 @@
+{
+  description = "Godot web export template (no threads, double precision) and a web build shell";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = import nixpkgs { inherit system; };
+      lib = pkgs.lib;
+
+      # .github/workflows/web_builds.yml pins emsdk 6.0.12; this is nixpkgs' 6.0.9 on LLVM 22. 6.0.12's
+      # libc calls __builtin_wasm_memory_copy, which LLVM 22 lacks, and emsdk ships an LLVM 24
+      # snapshot nixpkgs does not package. detect.py asks for 6.0.12 only for dlink with threads.
+      emscripten = pkgs.emscripten;
+
+      sconsFlags = [
+        "platform=web"
+        "target=template_release"
+        "threads=no"
+        "precision=double"
+        "production=yes"
+      ];
+
+      webTemplate = pkgs.stdenv.mkDerivation {
+        pname = "godot-web-template-nothreads-double";
+        version = self.shortRev or self.dirtyShortRev or "unknown";
+        src = lib.cleanSource ./.;
+
+        nativeBuildInputs = [
+          emscripten
+          pkgs.scons
+          pkgs.python3
+        ];
+
+        enableParallelBuilding = true;
+
+        # The store cache is read only, and emscripten writes the libraries it builds on demand.
+        configurePhase = ''
+          runHook preConfigure
+          cp -r --no-preserve=mode ${emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+          export EM_CACHE="$TMPDIR/emscripten-cache"
+          runHook postConfigure
+        '';
+
+        buildPhase = ''
+          runHook preBuild
+          emcc --version | head -n 1 | tee "$TMPDIR/emcc-version"
+          scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs sconsFlags}
+          runHook postBuild
+        '';
+
+        # The name the editor looks for in its export templates folder.
+        installPhase = ''
+          runHook preInstall
+          install -Dm644 bin/godot.web.template_release.double.wasm32.nothreads.zip \
+            "$out/web_nothreads_release.zip"
+          {
+            echo "emscripten: $(cat "$TMPDIR/emcc-version")"
+            echo "scons flags: ${lib.concatStringsSep " " sconsFlags}"
+            echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
+          } > "$out/build-info.txt"
+          runHook postInstall
+        '';
+      };
+    in
+    {
+      packages.${system} = {
+        web-template-nothreads-double = webTemplate;
+        inherit emscripten;
+        default = webTemplate;
+      };
+
+      devShells.${system}.default = pkgs.mkShell {
+        packages = [
+          emscripten
+          pkgs.scons
+          pkgs.python3
+          pkgs.nodejs
+        ];
+        # Outside the tree, so the cache never shows up as an untracked file.
+        shellHook = ''
+          if [ ! -d "''${EM_CACHE:=''${XDG_CACHE_HOME:-$HOME/.cache}/emscripten-${emscripten.version}}" ]; then
+            mkdir -p "$(dirname "$EM_CACHE")"
+            cp -r --no-preserve=mode ${emscripten}/share/emscripten/cache "$EM_CACHE"
+          fi
+          export EM_CACHE
+        '';
+      };
+    };
+}
