@@ -33,14 +33,20 @@
 #include "core/object/ref_counted.h"
 #include "core/string/ustring.h"
 #include "core/templates/vector.h"
+#include "modules/modules_enabled.gen.h" // For sqlite.
 
+#ifdef MODULE_SQLITE_ENABLED
 class SQLite;
+#endif
 
 // SQLite WAL for OpenTelemetry telemetry.
 // Rows persisted before HTTP export; deleted only after HTTP 200.
 // journal_mode=WAL ensures append writes survive process crashes.
+// Without the sqlite module (web), open() fails and spans go straight to HTTP export.
 class OTelWAL {
+#ifdef MODULE_SQLITE_ENABLED
 	Ref<SQLite> _db;
+#endif
 	bool _open = false;
 
 public:
