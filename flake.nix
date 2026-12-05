@@ -25,6 +25,8 @@
         # fetches its emscripten port from the network, which the sandbox has not. This template
         # renders with WebGL 2.
         "webgpu=no"
+        # It decodes with the operating system's media frameworks, which a browser does not have.
+        "module_native_media_enabled=no"
       ];
 
       webTemplate = pkgs.stdenv.mkDerivation {
