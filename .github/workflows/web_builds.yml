@@ -64,6 +64,13 @@ jobs:
           platform: web
           target: ${{ matrix.target }}
 
+      # modules/http3 calls into its JS glue; without it the engine fails to load.
+      - name: The http3 web glue is linked
+        run: |
+          zip=$(ls bin/godot.web.*.zip | head -n 1)
+          unzip -p "$zip" godot.js | grep -q godot_wt_connect \
+            || { echo "::error::godot_wt_connect is not in godot.js from $zip"; exit 1; }
+
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
         with:
