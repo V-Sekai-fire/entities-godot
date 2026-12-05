@@ -21,6 +21,10 @@
         "threads=no"
         "precision=double"
         "production=yes"
+        # The assembled tree's WebGPU driver links with JSPI, which not every browser has, and
+        # fetches its emscripten port from the network, which the sandbox has not. This template
+        # renders with WebGL 2.
+        "webgpu=no"
       ];
 
       webTemplate = pkgs.stdenv.mkDerivation {
