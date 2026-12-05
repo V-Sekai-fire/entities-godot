@@ -26,6 +26,8 @@ concurrency:
 
 permissions:
   contents: read
+  # The binary cache authenticates with the job's OIDC token.
+  id-token: write
 
 jobs:
   web-template-flake:
@@ -38,7 +40,8 @@ jobs:
           fetch-depth: 0
       - name: Room for the toolchain and the build
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost && df -h .
-      - uses: cachix/install-nix-action@v31
+      - uses: DeterminateSystems/determinate-nix-action@v3
+      - uses: DeterminateSystems/flakehub-cache-action@v3
       - name: Build
         run: |
           nix build -L .#web-template-nothreads-double

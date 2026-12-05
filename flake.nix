@@ -25,7 +25,8 @@
 
       webTemplate = pkgs.stdenv.mkDerivation {
         pname = "godot-web-template-nothreads-double";
-        version = self.shortRev or self.dirtyShortRev or "unknown";
+        # A Go pseudo-version, as the releases are tagged: commit time in UTC, then 12 hex digits.
+        version = "0.0.0-${self.lastModifiedDate}-${builtins.substring 0 12 (self.rev or self.dirtyRev or "000000000000")}";
         src = lib.cleanSource ./.;
 
         nativeBuildInputs = [
@@ -59,6 +60,7 @@
           install -Dm644 bin/godot.web.template_release.double.wasm32.nothreads.zip \
             "$out/web_nothreads_release.zip"
           {
+            echo "version: v$version"
             echo "emscripten: $(cat "$TMPDIR/emcc-version")"
             echo "scons flags: ${lib.concatStringsSep " " sconsFlags}"
             echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
