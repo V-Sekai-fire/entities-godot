@@ -1,0 +1,99 @@
+# Builds the web export templates (WebGPU and JSPI, precision=double) from flake.nix and uploads
+# them: without threads for static page hosts, with threads for hosts that isolate cross-origin.
+# Double, because the release editor is double and a template must match the editor's precision.
+#
+# A push to dev/latest-tag (the assembler's newest release, in entities-zone) also attaches the
+# templates to the release whose v0.0.0- tag points at that commit, beside the other platforms.
+name: 🌐 Web template (flake)
+on:
+  push:
+    branches: [dev/latest-tag, dev/web-template-flake]
+  pull_request:
+    paths:
+      - flake.nix
+      - flake.lock
+      - .github/workflows/web_template_flake.yml
+      - platform/web/**
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: attach the template to this release (empty for the artifact only)
+        default: ""
+
+concurrency:
+  group: ${{ github.workflow }}|${{ github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  web-template-flake:
+    name: web-template-flake (${{ matrix.output }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - output: web-template-nothreads-double
+            asset: godot.web.template_release.double.wasm32.nothreads
+          - output: web-template-threads-double
+            asset: godot.web.template_release.double.wasm32
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Room for the toolchain and the build
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost && df -h .
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
+      - name: Build
+        run: |
+          nix build -L ".#${{ matrix.output }}"
+          mkdir -p out
+          cp result/*.zip "out/${{ matrix.asset }}.zip"
+          cp result/build-info.txt "out/${{ matrix.asset }}.build-info.txt"
+          cat out/*.build-info.txt
+          sha256sum out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.output }}
+          path: out/
+          if-no-files-found: error
+      - name: Which release
+        id: release
+        run: |
+          tag="${{ inputs.release_tag }}"
+          if [ -z "$tag" ] && [ "${{ github.ref }}" = refs/heads/dev/latest-tag ]; then
+            tag=$(git tag --points-at HEAD 'v0.0.0-*' | sort | tail -n 1)
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release: ${tag:-none}"
+      # runner.yml's Publish step explains why: the job token is refused on POST /releases.
+      - name: Mint a GitHub App token to publish with
+        if: steps.release.outputs.tag != ''
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.PERSONA_APP_ID }}
+          private-key: ${{ secrets.PERSONA_APP_PRIVATE_KEY }}
+          owner: V-Sekai-fire
+          repositories: ${{ github.event.repository.name }}
+      - name: Attach to the release
+        if: steps.release.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          # runner.yml's release job creates the same release; whichever runs first creates it.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" \
+              --notes "${GITHUB_REPOSITORY} ${GITHUB_SHA}" \
+            || true
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/*
