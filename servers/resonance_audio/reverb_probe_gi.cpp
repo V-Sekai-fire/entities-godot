@@ -36,9 +36,10 @@
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
 #include "scene/3d/mesh_instance_3d.h"
-#ifdef REAL_T_IS_DOUBLE
+// The RD storage headers include generated shader headers, which exist only when RD is built.
+#if defined(REAL_T_IS_DOUBLE) && defined(RD_ENABLED)
 #include "servers/rendering/renderer_rd/storage_rd/material_storage.h"
-#endif // REAL_T_IS_DOUBLE
+#endif // REAL_T_IS_DOUBLE && RD_ENABLED
 #include "servers/rendering/rendering_device.h"
 #include "servers/rendering/rendering_server.h"
 #include "servers/resonance_audio/resonance_audio_material_map.h"
