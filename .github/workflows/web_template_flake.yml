@@ -26,13 +26,14 @@ concurrency:
 
 permissions:
   contents: read
-  # The binary cache authenticates with the job's OIDC token.
-  id-token: write
 
 jobs:
   web-template-flake:
     name: web-template-flake
     runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # authenticate to FlakeHub Cache via OIDC
+      contents: read
     timeout-minutes: 300
     steps:
       - uses: actions/checkout@v4
@@ -40,8 +41,10 @@ jobs:
           fetch-depth: 0
       - name: Room for the toolchain and the build
         run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost && df -h .
-      - uses: DeterminateSystems/determinate-nix-action@v3
-      - uses: DeterminateSystems/flakehub-cache-action@v3
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - uses: DeterminateSystems/flakehub-cache-action@208b5513a5ebfdf1a10edbd6024fab3b403b66da # v3.24.5
+        with:
+          diagnostic-endpoint: ""
       - name: Build
         run: |
           nix build -L .#web-template-nothreads-double
