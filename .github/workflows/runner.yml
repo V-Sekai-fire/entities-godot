@@ -1,4 +1,4 @@
-# One workflow. Every push, pull request and merge group runs the static checks. The engine at
+# One workflow. Every push to main, pull request and merge group runs the static checks. The engine at
 # precision=double is built only for a release tag v0.0.0-<UTC time>-<commit> (RFD66606-2312) or a
 # dispatch, for the three hosts the rung runs on (RFD 2293): windows x86_64 (the Steam Frame through
 # its compatibility layer), linux x86_64 (the Fly ghost servers, headless) and macos arm64 (the desk,
@@ -14,7 +14,11 @@ on:
       release_tag:
         description: publish a release under this tag (empty for artifacts only)
         default: ""
+  # A push to any other branch would queue a run that does nothing; its pull request covers it.
+  # Trigger filters take no expressions, so the default branch is named. The tags are the releases.
   push:
+    branches: [main]
+    tags: ["v0.0.0-*"]
   pull_request:
   merge_group:
 concurrency:
@@ -38,9 +42,6 @@ env:
     separate_debug_symbols=yes
 permissions:
   contents: write
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
 jobs:
   static-checks:
     if: ${{ !vars.DISABLE_GODOT_CI || github.run_attempt > 1 || github.event_name == 'workflow_dispatch' }}
