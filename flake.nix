@@ -42,6 +42,8 @@
         # The store cache is read only, and emscripten writes the libraries it builds on demand.
         configurePhase = ''
           runHook preConfigure
+          # Store sources are dated 1970, and the template zip cannot hold files before 1980.
+          find . -type f -exec touch -d @${toString self.lastModified} {} +
           cp -r --no-preserve=mode ${emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
           export EM_CACHE="$TMPDIR/emscripten-cache"
           runHook postConfigure
