@@ -33,6 +33,7 @@
 #include "../quic_client.h"
 #include "../web_transport_peer.h"
 
+#include "core/crypto/crypto.h"
 #include "tests/test_macros.h"
 
 #include "modules/http3/tests/test_poll_until.h"
@@ -429,6 +430,26 @@ TEST_CASE("[WebTransportPeer] 🏆🏆 3 clients + 1 server datagram echo" * doc
 		clients[i]->close();
 	}
 	WebTransportPeer::stop_echo_server_func();
+}
+
+// Crypto.generate_ecdsa() saves a SEC1 EC key, the key web_transport_peer.h tells callers to
+// use. picotls and picoquic compile their EC-PEM loader only under MBEDTLS_PK_HAVE_ECC_KEYS.
+TEST_CASE("[WebTransportPeer] create_server takes an ECDSA key") {
+	if (WebTransportPeer::server_listen_func == nullptr) {
+		MESSAGE("No WebTransport server backend on this platform - skipping");
+		return;
+	}
+	Ref<Crypto> crypto = Ref<Crypto>(Crypto::create());
+	REQUIRE(crypto.is_valid());
+	Ref<CryptoKey> key = crypto->generate_ecdsa();
+	REQUIRE(key.is_valid());
+	Ref<X509Certificate> cert = crypto->generate_self_signed_certificate(key, "CN=localhost", "20260101000000", "20360101000000");
+	REQUIRE(cert.is_valid());
+
+	Ref<WebTransportPeer> server;
+	server.instantiate();
+	CHECK(server->create_server(4451, "/ecdsa", cert, key) == OK);
+	server->close();
 }
 
 } // namespace TestWebTransportPeer
