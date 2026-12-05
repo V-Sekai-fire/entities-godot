@@ -310,9 +310,9 @@ def configure(env: "SConsEnvironment"):
     env.Append(CCFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
     env.Append(LINKFLAGS=["-sSUPPORT_LONGJMP='wasm'"])
 
-    # Enable exception handling for web platform to support C++ modules like sandbox
-    env.Append(LINKFLAGS=["-sDISABLE_EXCEPTION_CATCHING=0"])
-    env.Append(LINKFLAGS=["-sDISABLE_EXCEPTION_THROWING=0"])
+    # C++ modules like sandbox catch exceptions with -fwasm-exceptions, so the link uses wasm exception
+    # handling; emcc refuses it beside the JS-emulated DISABLE_EXCEPTION_CATCHING=0.
+    env.Append(LINKFLAGS=["-fwasm-exceptions"])
 
     # Explicitly disable the disable_exceptions flag to allow sandbox module to build
     env["disable_exceptions"] = False
