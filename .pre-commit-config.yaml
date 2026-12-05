@@ -229,3 +229,10 @@ repos:
 #     - id: new-local-hook
 # To add external repo hooks, bring the indentation back to:
 # - repo: my-remote-hook
+
+      - id: sqlite-no-foundationdb
+        name: sqlite-no-foundationdb
+        # modules/sqlite uses SQLite's stock VFS on every platform; the FoundationDB VFS was removed.
+        language: pygrep
+        entry: (?i)fdb|foundationdb
+        files: ^modules/sqlite/
