@@ -42,7 +42,7 @@ jobs:
           fi
       - name: "Planted: dev/double-release merged last must conflict"
         run: |
-          git reset -q --hard "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
           { grep -v -e '^#' -e double-release assembly.txt; grep double-release assembly.txt; } > "$RUNNER_TEMP/last.txt"
           if ./assemble.sh "$RUNNER_TEMP/last.txt"; then
             echo "error: the planted conflict merged" >&2
@@ -50,7 +50,10 @@ jobs:
           fi
       - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
       - name: The web template check refuses a WebGL 2 template and one without godot-sandbox
-        run: nix build -L '.#checks.x86_64-linux.web-template-markers'
+        # The planted step leaves the checkout on a part-assembled tree without the flake files.
+        run: |
+          git checkout -q --detach "$GITHUB_SHA"
+          nix build -L '.#checks.x86_64-linux.web-template-markers'
 
   web-template:
     needs: assembly
