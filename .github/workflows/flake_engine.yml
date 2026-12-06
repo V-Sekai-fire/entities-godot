@@ -58,6 +58,11 @@ jobs:
         run: |
           git checkout -q --detach "$GITHUB_SHA"
           nix build -L '.#checks.x86_64-linux.web-template-markers'
+      # It reads the linker flag from the assembled platform/web/detect.py, so it runs on the assembled tree.
+      - name: A threaded ThinLTO link works with the detect.py flag and fails without it
+        run: |
+          ./assemble.sh
+          nix build -L '.#checks.x86_64-linux.thinlto-threads'
 
   build:
     name: build (${{ matrix.output }})
