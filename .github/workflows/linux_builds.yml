@@ -130,6 +130,8 @@ jobs:
           sudo apt-get install libwayland-bin  # TODO: Figure out somehow how to embed this one.
           if [ "${{ matrix.proj-test }}" == "true" -o "${{ matrix.proj-export }}" == "true" ]; then
             sudo apt-get install mesa-vulkan-drivers
+            # The Vulkan loader loads drivers in directory order; log it.
+            ls -U /usr/share/vulkan/icd.d
           fi
 
       - name: Free disk space on runner
