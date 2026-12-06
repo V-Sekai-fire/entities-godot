@@ -195,7 +195,11 @@ if platform in ("linuxbsd", "windows", "android"):
     # The backend must be compiled with the defines the shaders were generated with.
     backend_defines += generate_vulkan_shaders(_vk_abs, _vk_spv_dir, _vk_hpp)
 
-    backend_sources += [_vk_src + "ggml-vulkan.cpp", _vk_src + "ggml-vulkan-buffers.cpp", _vk_src + "ggml-vulkan-debug.cpp"]
+    backend_sources += [
+        _vk_src + "ggml-vulkan.cpp",
+        _vk_src + "ggml-vulkan-buffers.cpp",
+        _vk_src + "ggml-vulkan-debug.cpp",
+    ]
     backend_defines += ["GGML_USE_VULKAN"]
     all_inc += [_vk_abs]
 
@@ -241,6 +245,10 @@ env_tp.Append(
 )
 if env.msvc:
     env_tp.Append(CCFLAGS=["/EHsc", "/W0"])  # /W0 suppresses all warnings (clang-cl -Werror hits unused-function)
+    if "clang" in _os.path.basename(env["CC"]):
+        # /W0 does not reach warnings that clang makes errors by default: ggml's x86 quants.c passes block
+        # pointers to _mm_prefetch, which the MSVC headers declare as taking const char *.
+        env_tp.Append(CCFLAGS=["-Wno-error=incompatible-pointer-types"])
 else:
     # Flags shared by both C and C++ vendored files
     env_tp.Append(CCFLAGS=["-w", "-include", "errno.h"])

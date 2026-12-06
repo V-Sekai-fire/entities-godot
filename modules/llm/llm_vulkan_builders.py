@@ -26,16 +26,20 @@ def _host_cxx():
         named = os.path.join(prefix, "bin", "x86_64-w64-mingw32-clang++" + (".exe" if os.name == "nt" else ""))
         if os.path.exists(named):
             return named
-    which_cmd = "where" if os.name == "nt" else "which"
-    # The MinGW-targeted clang first: a bare clang++ on a Windows runner is the system LLVM,
-    # which targets the MSVC STL and stops when that STL wants a newer clang than is installed.
-    for cxx in ("x86_64-w64-mingw32-clang++", "clang++", "g++", "c++", "cl"):
+    # On Windows the MinGW compilers come first: a bare clang++ there is the system LLVM, which
+    # uses the MSVC STL and stops (STL1000) when that STL wants a newer clang than is installed.
+    order = ("x86_64-w64-mingw32-clang++", "clang++", "g++", "c++", "cl")
+    if os.name == "nt":
+        order = ("x86_64-w64-mingw32-clang++", "x86_64-w64-mingw32-g++", "g++", "clang++", "c++", "cl")
+    for cxx in order:
         found = shutil.which(cxx)
         if found is None:
             continue
         # A cross build from Linux has the MinGW compilers on PATH; they make a Windows
         # generator, which the build cannot run. Take the next compiler instead.
-        if os.name != "nt" and (cxx.startswith("x86_64-w64") or (prefix and os.path.realpath(found).startswith(os.path.realpath(prefix)))):
+        if os.name != "nt" and (
+            cxx.startswith("x86_64-w64") or (prefix and os.path.realpath(found).startswith(os.path.realpath(prefix)))
+        ):
             continue
         return cxx
     raise RuntimeError("No host C++ compiler found for vulkan-shaders-gen")
@@ -47,7 +51,11 @@ def _host_cxx():
 _GLSLC_FEATURES = (
     ("coopmat", "GL_KHR_cooperative_matrix", "GGML_VULKAN_COOPMAT_GLSLC_SUPPORT"),
     ("coopmat2", "GL_NV_cooperative_matrix2", "GGML_VULKAN_COOPMAT2_GLSLC_SUPPORT"),
-    ("coopmat2_decode_vector", "GL_NV_cooperative_matrix_decode_vector", "GGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT"),
+    (
+        "coopmat2_decode_vector",
+        "GL_NV_cooperative_matrix_decode_vector",
+        "GGML_VULKAN_COOPMAT2_DECODE_VECTOR_GLSLC_SUPPORT",
+    ),
     ("integer_dot", "GL_EXT_integer_dot_product", "GGML_VULKAN_INTEGER_DOT_GLSLC_SUPPORT"),
     ("bfloat16", "GL_EXT_bfloat16", "GGML_VULKAN_BFLOAT16_GLSLC_SUPPORT"),
     ("float_e2m1", "GL_EXT_float_e2m1", "GGML_VULKAN_FLOAT_E2M1_GLSLC_SUPPORT"),
@@ -79,11 +87,14 @@ def _build_shaders_gen(shaders_dir: str, out_binary: str, defines: list[str]) ->
             return  # up to date
     os.makedirs(os.path.dirname(out_binary), exist_ok=True)
     cxx = _host_cxx()
-    cmd = [cxx, "-std=c++17", "-O2"] + ["-D" + d for d in defines] + [src, "-o", out_binary]
-    if os.path.basename(cxx) not in ("cl", "cl.exe"):
-        cmd.insert(1, "-pthread")  # the generator compiles shader variants on threads
-    if "mingw32" in cxx and os.name == "nt":
-        cmd.insert(1, "-static")  # the generator runs during the build, with no toolchain DLLs beside it
+    name = os.path.basename(cxx).lower()
+    if name in ("cl", "cl.exe"):
+        cmd = [cxx, "/nologo", "/std:c++17", "/O2", "/EHsc"] + ["/D" + d for d in defines] + [src, "/Fe:" + out_binary]
+    else:
+        cmd = [cxx, "-std=c++17", "-O2", "-pthread"] + ["-D" + d for d in defines] + [src, "-o", out_binary]
+        # The generator runs during the build, with no MinGW runtime DLLs beside it.
+        if os.name == "nt" and ("mingw32" in name or name in ("g++", "g++.exe")):
+            cmd.insert(1, "-static")
     subprocess.check_call(cmd)
 
 
