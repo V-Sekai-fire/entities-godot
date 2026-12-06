@@ -378,6 +378,36 @@
       };
 
       checks.${system} = {
+        # A thread_local read across two ThinLTO objects in a threaded build. nixpkgs' emscripten (LLVM 22)
+        # does not hand the thread features to the ThinLTO backend, so platform/web/detect.py passes them;
+        # with that flag the link must work and read the value back, and (planted) without it, it must fail.
+        thinlto-threads =
+          pkgs.runCommand "thinlto-threads"
+            {
+              nativeBuildInputs = [
+                pkgs.emscripten
+                pkgs.nodejs
+              ];
+            }
+            ''
+              cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+              export EM_CACHE="$TMPDIR/emscripten-cache" HOME="$TMPDIR"
+              printf '%s\n' 'struct D { static thread_local int lang; static int get(); };' \
+                'thread_local int D::lang = 0;' 'int D::get() { return lang; }' > a.cpp
+              printf '%s\n' '#include <cstdio>' 'struct D { static thread_local int lang; static int get(); };' \
+                'int main() { D::lang = 3; std::printf("%d\n", D::get()); }' > b.cpp
+              for f in a b; do em++ -O2 -pthread -flto=thin -c $f.cpp -o $f.o; done
+              if em++ -O2 -pthread -flto=thin a.o b.o -o planted.js > planted.log 2>&1; then
+                echo "error: the ThinLTO threads link passed without the detect.py flag; drop the workaround" >&2
+                exit 1
+              fi
+              grep -q 'cannot be used against non-TLS symbol' planted.log
+              mattr=$(grep -o -- '-mattr=+atomics[^"]*' ${./platform/web/detect.py})
+              em++ -O2 -pthread -flto=thin a.o b.o -o fixed.js -Xlinker -mllvm -Xlinker "$mattr"
+              [ "$(node fixed.js)" = 3 ]
+              touch "$out"
+            '';
+
         # Planted: a template with only WebGL 2, or without godot-sandbox, must be refused; one with every
         # marker must pass.
         web-template-markers =
