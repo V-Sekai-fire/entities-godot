@@ -1,15 +1,26 @@
+# One workflow. Every push to main, pull request and merge group runs the static checks. The engine at
+# precision=double is built only for a release tag v0.0.0-<UTC time>-<commit> (RFD66606-2312) or a
+# dispatch, for the three hosts the rung runs on (RFD 2293): windows x86_64 (the Steam Frame through
+# its compatibility layer), linux x86_64 (the Fly ghost servers, headless) and macos arm64 (the desk,
+# the desktop client and the GPU sidecar), editor and template_release each, and the release job
+# publishes the six binaries and their sha256s on that tag. A dispatch with release_tag set publishes
+# the same way. Godot's own per-platform build workflows are not run: this one builds what ships.
+#
+# This file reaches entities-zone through entities-assembly.
 name: 🔗 GHA
-# A push to a branch other than the default one already skips every job below,
-# so triggering a run for it only queues work that does nothing. Filtering here
-# means the run is never created. Trigger filters take no expressions, so the
-# default branch is named rather than read from the repository.
 on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: publish a release under this tag (empty for artifacts only)
+        default: ""
+  # A push to any other branch would queue a run that does nothing; its pull request covers it.
+  # Trigger filters take no expressions, so the default branch is named. The tags are the releases.
   push:
     branches: [main]
+    tags: ["v0.0.0-*"]
   pull_request:
   merge_group:
-  workflow_dispatch:
-
 concurrency:
   group: ${{ github.workflow }}|${{ github.ref_name }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
