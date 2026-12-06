@@ -272,6 +272,11 @@ def configure(env: "SConsEnvironment"):
     if env["lto"] != "none":
         # Workaround https://github.com/emscripten-core/emscripten/issues/16836.
         env.Append(LINKFLAGS=["-Wl,-u,_emscripten_run_callback_on_thread"])
+        if env["threads"]:
+            # Hand the thread features to the LTO backend. An emscripten whose wasm-ld does not (nixpkgs'
+            # 6.0.9 on LLVM 22) strips thread_local in ThinLTO and refuses the shared-memory link with
+            # "relocation R_WASM_MEMORY_ADDR_TLS_SLEB cannot be used against non-TLS symbol".
+            env.Append(LINKFLAGS=["-Xlinker", "-mllvm", "-Xlinker", "-mattr=+atomics,+bulk-memory"])
 
     if env["dlink_enabled"]:
         if env["proxy_to_pthread"]:
