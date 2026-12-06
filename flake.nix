@@ -42,9 +42,182 @@
           exit 1
         fi
       '';
-      # The fewest components to start with: the WebGPU renderer and godot-sandbox; glslang because the
-      # WebGPU renderer reuses it to compile shaders at run time (GLSL to SPIR-V, then tint to WGSL).
-      # Threads on, so the page host must send COOP/COEP (itch.io: SharedArrayBuffer support).
+      # The modules every template has, and no others: godot-sandbox; glslang, which the RenderingDevice
+      # renderers (WebGPU, Vulkan) reuse to compile shaders at run time; and what the cube sandbox client
+      # needs: GDScript, and WebTransportPeer from modules/http3 (on the web the browser's WebTransport,
+      # natively picoquic over the in-tree mbedtls). No FoundationDB: dev/sqlite is not assembled.
+      # The Windows editor keeps the default modules, a superset, so it can export to every template.
+      clientModules = [
+        "modules_enabled_by_default=no"
+        "module_sandbox_enabled=yes"
+        "module_glslang_enabled=yes"
+        "module_gdscript_enabled=yes"
+        "module_http3_enabled=yes"
+        "module_mbedtls_enabled=yes"
+      ];
+
+      version = "0.0.0-${self.shortRev or "dirty"}";
+      sconsTools = [
+        pkgs.scons
+        pkgs.python3
+        # SConstruct asks pkg-config about every platform while it reads the build files.
+        pkgs.pkg-config
+      ];
+      # Store sources are dated 1970, and a template zip cannot hold files before 1980.
+      touchSources = "find . -type f -exec touch -d @${toString (self.lastModified or 315532800)} {} +";
+      buildInfo = flags: ''
+        echo "assembled tree: ${self.rev or "dirty"}"
+        echo "scons flags: ${lib.concatStringsSep " " flags}"
+        echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
+      '';
+
+      # Native builds: the assembled tree with SCons, the toolchain from nixpkgs. SCons gives the compiler a
+      # clean environment, and the Nix compiler wrapper reads NIX_*.
+      mkNative =
+        {
+          pname,
+          flags,
+          installPhase,
+          stdenv ? pkgs.stdenv,
+          nativeBuildInputs ? [ ],
+          ...
+        }@args:
+        stdenv.mkDerivation (
+          removeAttrs args [
+            "flags"
+            "stdenv"
+          ]
+          // {
+            inherit pname version installPhase;
+            src = self;
+            nativeBuildInputs = sconsTools ++ nativeBuildInputs;
+            enableParallelBuilding = true;
+            dontStrip = true;
+            configurePhase = touchSources;
+            buildPhase = ''
+              runHook preBuild
+              $CC --version | head -n 1 | tee "$TMPDIR/cc-version"
+              scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs flags} \
+                import_env_vars="$(env | grep -o '^NIX_[A-Za-z0-9_]*' | paste -sd, -)"
+              runHook postBuild
+            '';
+          }
+        );
+
+      # Windows uses the MinGW-w64 GCC cross compiler, which libriscv (godot-sandbox) needs on Windows. It
+      # links the UCRT, since picoquic calls _dupenv_s, which msvcrt.dll does not export.
+      mingw = pkgs.pkgsCross.ucrt64;
+      windowsFlags = [
+        "platform=windows"
+        "arch=x86_64"
+        "use_mingw=yes"
+        "precision=double"
+        "production=yes"
+        # LTO of the whole engine with GCC needs more memory than a CI runner has.
+        "lto=none"
+        # D3D12 needs the Agility SDK and Mesa NIR, which are not in nixpkgs; Vulkan stays.
+        "d3d12=no"
+      ];
+      mkWindows =
+        {
+          pname,
+          target,
+          extraFlags,
+        }:
+        let
+          flags = windowsFlags ++ [ "target=${target}" ] ++ extraFlags;
+        in
+        mkNative {
+          inherit pname flags;
+          stdenv = mingw.stdenv;
+          depsBuildBuild = [ pkgs.stdenv.cc ];
+          buildInputs = [ mingw.windows.pthreads ];
+          installPhase = ''
+            runHook preInstall
+            mkdir -p "$out"
+            for exe in bin/godot.windows.${target}.*.exe; do
+              case "$exe" in
+                *.console.exe) install -Dm755 "$exe" "$out/${pname}.console.exe" ;;
+                *) install -Dm755 "$exe" "$out/${pname}.exe" ;;
+              esac
+            done
+            { ${buildInfo flags} echo "compiler: $(cat "$TMPDIR/cc-version")"; } > "$out/build-info.txt"
+            runHook postInstall
+          '';
+        };
+      windowsTemplateBuild = mkWindows {
+        pname = "godot.windows.template_release.double.x86_64";
+        target = "template_release";
+        extraFlags = clientModules;
+      };
+      windowsEditor = mkWindows {
+        pname = "godot.windows.editor.double.x86_64";
+        target = "editor";
+        extraFlags = [ ];
+      };
+
+      # A project that writes the engine's features and the classes the client needs, then quits.
+      featureProject = pkgs.runCommand "feature-project" { } ''
+        mkdir -p "$out"
+        cat > "$out/project.godot" <<'PROJECT'
+        config_version=5
+
+        [application]
+
+        run/main_scene="res://features.tscn"
+        PROJECT
+        cat > "$out/features.tscn" <<'SCENE'
+        [gd_scene load_steps=2 format=3]
+
+        [ext_resource type="Script" path="res://features.gd" id="1"]
+
+        [node name="Features" type="Node"]
+        script = ExtResource("1")
+        SCENE
+        cat > "$out/features.gd" <<'SCRIPT'
+        extends Node
+
+        func _ready():
+        	var path := OS.get_executable_path().get_base_dir().path_join("features.txt")
+        	var file := FileAccess.open(path, FileAccess.WRITE)
+        	file.store_line("double=%s ELFScript=%s WebTransportPeer=%s" % [OS.has_feature("double"), ClassDB.class_exists("ELFScript"), ClassDB.class_exists("WebTransportPeer")])
+        	file.close()
+        	get_tree().quit()
+        SCRIPT
+      '';
+      expectedFeatures = "double=true ELFScript=true WebTransportPeer=true";
+
+      # The Windows template must be a 64-bit Windows program, double precision, with godot-sandbox and
+      # WebTransportPeer: it runs under Wine, next to the feature project, and reports them.
+      windowsTemplate =
+        pkgs.runCommand "godot-windows-template-checked"
+          {
+            nativeBuildInputs = [
+              pkgs.file
+              pkgs.wineWow64Packages.minimal
+            ];
+          }
+          ''
+            exe=${windowsTemplateBuild}/godot.windows.template_release.double.x86_64.exe
+            if ! file -b "$exe" | grep -q '^PE32+ executable.*x86-64'; then
+              echo "error: $exe is not a PE32+ x86-64 executable" >&2
+              exit 1
+            fi
+            export HOME="$TMPDIR/home" WINEPREFIX="$TMPDIR/wine" WINEDEBUG=-all
+            mkdir -p "$HOME" project
+            cp ${featureProject}/* project/
+            cp ${windowsTemplateBuild}/*.exe project/
+            wineboot --init > /dev/null 2>&1 || true
+            # An error dialog would wait for a click that never comes, so the run has a time limit.
+            (cd project && timeout 120 wine godot.windows.template_release.double.x86_64.console.exe --headless) > "$TMPDIR/wine.log" 2>&1 || true
+            if ! grep -qx '${expectedFeatures}' project/features.txt 2> /dev/null; then
+              cat "$TMPDIR/wine.log" project/features.txt >&2 || true
+              echo "error: the Windows template does not report ${expectedFeatures}" >&2
+              exit 1
+            fi
+            cp -r ${windowsTemplateBuild} "$out"
+          '';
+
       sconsFlags = [
         "platform=web"
         "target=template_release"
@@ -52,14 +225,8 @@
         "precision=double"
         "production=yes"
         "webgpu=yes"
-        "modules_enabled_by_default=no"
-        "module_sandbox_enabled=yes"
-        "module_glslang_enabled=yes"
-        # The cube sandbox client: GDScript, and WebTransportPeer from modules/http3, which on the web
-        # uses the browser's WebTransport.
-        "module_gdscript_enabled=yes"
-        "module_http3_enabled=yes"
-      ];
+      ]
+      ++ clientModules;
 
       webTemplate = pkgs.stdenv.mkDerivation {
         pname = "godot-web-template-threads-double-webgpu";
@@ -122,6 +289,8 @@
     {
       packages.${system} = {
         web-template-threads-double-webgpu = webTemplate;
+        windows-template-double = windowsTemplate;
+        windows-editor-double = windowsEditor;
         default = webTemplate;
       };
 
