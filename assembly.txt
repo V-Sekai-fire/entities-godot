@@ -5,6 +5,6 @@ base main 0bac82758eadc9fc00b2c80753f0dce3304d50bc
 merge dev/double-release 1b68ef1b1819e918a9e73093a81ce8a616280fcd
 merge dev/glslang e1f678744276c3f1e154cf1dbbc74d32d14280f2
 merge dev/sandbox 2b203a2cb04af3333538efae0864cd9f8d48b1e2
-merge dev/platform-web f0b94517c5826a2b94420a308c1f979d715824a8
+merge dev/platform-web cf091b24fb1b96d88af0c48041493799ef6a2374
 merge dev/webgpu-rebase ce850161cacc7f4f88dc4c5530e3c9bc709031d1
 merge dev/http3 b91e462eb1470404ce0f401137691bdc23cc6012
