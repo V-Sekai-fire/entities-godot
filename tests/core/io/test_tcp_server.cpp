@@ -171,6 +171,24 @@ TEST_CASE("[TCPServer] Handle multiple clients at the same time") {
 	server->stop();
 }
 
+TEST_CASE("[TCPServer] Connecting where nothing listens reports an error") {
+	// Nothing listens on PORT here, so the connection is refused.
+	int timeout = ProjectSettings::get_singleton()->get_setting("network/limits/tcp/connect_timeout_seconds");
+	ProjectSettings::get_singleton()->set_setting("network/limits/tcp/connect_timeout_seconds", 1);
+
+	Ref<StreamPeerTCP> client = create_client(LOCALHOST, PORT);
+
+	ProjectSettings::get_singleton()->set_setting("network/limits/tcp/connect_timeout_seconds", timeout);
+
+	wait_for_condition([&]() {
+		return client->poll() != Error::OK || client->get_status() == StreamPeerTCP::STATUS_ERROR;
+	});
+
+	CHECK_EQ(client->get_status(), StreamPeerTCP::STATUS_ERROR);
+	client->disconnect_from_host();
+	CHECK_EQ(client->get_status(), StreamPeerTCP::STATUS_NONE);
+}
+
 TEST_CASE("[TCPServer] When stopped shouldn't accept new connections") {
 	Ref<TCPServer> server = create_server(LOCALHOST, PORT);
 	Ref<StreamPeerTCP> client = create_client(LOCALHOST, PORT);
