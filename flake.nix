@@ -20,9 +20,10 @@
         sha512 = "42784f70b67197c614322f9fabb0f1dc64228a0de10e88f99941fa9d29bee9ad6683f4651d4eefd5a7a9fbd1f976eb522b190b683219ed1793e9b531c602ffa6";
       };
 
-      # The web template must hold the WebGPU driver, JSPI (which that driver needs) and godot-sandbox.
+      # The web template must hold the WebGPU driver, JSPI (which that driver needs), godot-sandbox, and
+      # what the cube sandbox client needs: WebTransportPeer (modules/http3) and GDScript.
       # scons only warns about an option it does not know, and the web platform falls back to WebGL 2 by
-      # itself, so the linked godot.js is the evidence, and godot.wasm holds the ELFScript class name.
+      # itself, so the linked godot.js is the evidence, and godot.wasm holds the class names.
       webTemplateMarkers = pkgs.writeShellScript "web-template-markers" ''
         set -eu
         js=$(mktemp)
@@ -31,7 +32,11 @@
         for marker in WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu; do
           ${pkgs.gnugrep}/bin/grep -q "$marker" "$js" || missing="$missing $marker"
         done
-        ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm | ${pkgs.gnugrep}/bin/grep -aq ELFScript || missing="$missing sandbox(ELFScript)"
+        wasm=$(mktemp)
+        ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm > "$wasm"
+        for class in ELFScript WebTransportPeer GDScript; do
+          ${pkgs.gnugrep}/bin/grep -aq "$class" "$wasm" || missing="$missing class($class)"
+        done
         if [ -n "$missing" ]; then
           echo "error: $1 lacks:$missing" >&2
           exit 1
@@ -50,6 +55,10 @@
         "modules_enabled_by_default=no"
         "module_sandbox_enabled=yes"
         "module_glslang_enabled=yes"
+        # The cube sandbox client: GDScript, and WebTransportPeer from modules/http3, which on the web
+        # uses the browser's WebTransport.
+        "module_gdscript_enabled=yes"
+        "module_http3_enabled=yes"
       ];
 
       webTemplate = pkgs.stdenv.mkDerivation {
@@ -123,22 +132,28 @@
           pkgs.runCommand "web-template-markers" { nativeBuildInputs = [ pkgs.zip ]; }
             ''
               echo 'canvas.getContext("webgl2")' > godot.js
-              echo 'ELFScript' > godot.wasm
+              echo 'ELFScript WebTransportPeer GDScript' > godot.wasm
               zip -q webgl.zip godot.js godot.wasm
               if ${webTemplateMarkers} webgl.zip; then
                 echo "error: a WebGL 2 template passed the WebGPU check" >&2
                 exit 1
               fi
               echo 'WebAssembly.Suspending WebAssembly.promising requestAdapter emwgpu' > godot.js
-              echo 'no sandbox' > godot.wasm
+              echo 'WebTransportPeer GDScript' > godot.wasm
               zip -q nosandbox.zip godot.js godot.wasm
               if ${webTemplateMarkers} nosandbox.zip; then
                 echo "error: a template without godot-sandbox passed the check" >&2
                 exit 1
               fi
-              echo 'ELFScript' > godot.wasm
+              echo 'ELFScript WebTransportPeer GDScript' > godot.wasm
               zip -q webgpu.zip godot.js godot.wasm
               ${webTemplateMarkers} webgpu.zip
+              echo 'ELFScript GDScript' > godot.wasm
+              zip -q nowebtransport.zip godot.js godot.wasm
+              if ${webTemplateMarkers} nowebtransport.zip; then
+                echo "error: a template without WebTransportPeer passed the check" >&2
+                exit 1
+              fi
               touch "$out"
             '';
       };
