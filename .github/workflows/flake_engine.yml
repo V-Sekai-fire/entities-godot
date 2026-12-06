@@ -1,7 +1,8 @@
 # Assembles the engine from assembly.txt (pinned branches merged in this runner, nothing pushed back)
-# and builds the web export template with WebGPU from flake.nix. A push to dev/flake-engine also
-# attaches the template to a release tagged with the Go pseudo-version of the pushed commit, which
-# fixes the assembly list and so the assembled tree.
+# and builds, one matrix job each, the web export template with WebGPU, the Windows template and the
+# Windows editor from flake.nix. A push to dev/flake-engine also attaches every build to one release
+# tagged with the Go pseudo-version of the pushed commit, which fixes the assembly list and so the
+# assembled tree.
 name: flake engine
 
 on:
@@ -58,8 +59,16 @@ jobs:
           git checkout -q --detach "$GITHUB_SHA"
           nix build -L '.#checks.x86_64-linux.web-template-markers'
 
-  web-template:
+  build:
+    name: build (${{ matrix.output }})
     needs: assembly
+    strategy:
+      fail-fast: false
+      matrix:
+        output:
+          - web-template-threads-double-webgpu
+          - windows-template-double
+          - windows-editor-double
     runs-on: ubuntu-24.04
     timeout-minutes: 340
     permissions:
@@ -76,13 +85,20 @@ jobs:
       - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
       - name: Build
         run: |
-          nix build -L '.#web-template-threads-double-webgpu'
-          mkdir -p out && cp -L result/* out/
-          cat out/build-info.txt
-          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          nix build -L '.#${{ matrix.output }}'
+          mkdir -p out
+          for file in result/*; do
+            name=$(basename "$file")
+            case "$name" in
+              build-info.txt) cp -L "$file" "out/${{ matrix.output }}.build-info.txt" ;;
+              *) cp -L "$file" "out/$name" ;;
+            esac
+          done
+          cat out/*.build-info.txt
+          (cd out && sha256sum * > "${{ matrix.output }}.sha256" && cat "${{ matrix.output }}.sha256")
       - uses: actions/upload-artifact@v7
         with:
-          name: web-template-threads-double-webgpu
+          name: ${{ matrix.output }}
           path: out/
           if-no-files-found: error
       - name: Release tag
@@ -99,6 +115,7 @@ jobs:
           private-key: ${{ secrets.PERSONA_APP_PRIVATE_KEY }}
           owner: V-Sekai-fire
           repositories: ${{ github.event.repository.name }}
+      # Every matrix job attaches to the same release; whichever comes first creates it.
       - name: Attach to the release
         if: github.event_name == 'push'
         env:
@@ -107,5 +124,6 @@ jobs:
         run: |
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
             || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
-              --title "$TAG" --notes "Engine assembled from assembly.txt at $GITHUB_SHA."
+              --title "$TAG" --notes "Engine assembled from assembly.txt at $GITHUB_SHA." \
+            || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/*
