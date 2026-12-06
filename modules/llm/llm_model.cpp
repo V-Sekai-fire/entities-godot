@@ -140,7 +140,7 @@ void LLMModel::_do_load() {
 	if (!model_data.is_empty()) {
 		// Data came from load_from_buffer() — already in WASM linear memory,
 		// accessible from this pthread. Use fmemopen to get a FILE* for llama.cpp.
-		params.use_mmap = false;
+		params.load_mode = LLAMA_LOAD_MODE_NONE;
 		FILE *fp = fmemopen(model_data.ptrw(), model_data.size(), "rb");
 		if (fp) {
 			loaded = llama_model_load_from_file_ptr(fp, params);
