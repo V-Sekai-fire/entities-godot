@@ -55,6 +55,10 @@
         "modules_enabled_by_default=no"
         "module_sandbox_enabled=yes"
         "module_glslang_enabled=yes"
+        # The cube sandbox client: GDScript, and WebTransportPeer from modules/http3, which on the web
+        # uses the browser's WebTransport.
+        "module_gdscript_enabled=yes"
+        "module_http3_enabled=yes"
       ];
 
       webTemplate = pkgs.stdenv.mkDerivation {
