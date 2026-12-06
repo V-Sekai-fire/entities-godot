@@ -37,8 +37,85 @@
           exit 1
         fi
       '';
+      # The fewest components to start with: the WebGPU renderer and godot-sandbox; glslang because the
+      # WebGPU renderer reuses it to compile shaders at run time (GLSL to SPIR-V, then tint to WGSL).
+      # Threads on, so the page host must send COOP/COEP (itch.io: SharedArrayBuffer support).
+      sconsFlags = [
+        "platform=web"
+        "target=template_release"
+        "threads=yes"
+        "precision=double"
+        "production=yes"
+        "webgpu=yes"
+        "modules_enabled_by_default=no"
+        "module_sandbox_enabled=yes"
+        "module_glslang_enabled=yes"
+      ];
+
+      webTemplate = pkgs.stdenv.mkDerivation {
+        pname = "godot-web-template-threads-double-webgpu";
+        version = "0.0.0-${self.shortRev or "dirty"}";
+        src = self;
+
+        nativeBuildInputs = [
+          pkgs.emscripten
+          pkgs.scons
+          pkgs.python3
+          # SConstruct asks pkg-config about every platform while it reads the build files.
+          pkgs.pkg-config
+          pkgs.unzip
+        ];
+        enableParallelBuilding = true;
+
+        # The store cache is read only, and emcc writes the libraries it builds on demand. The port is
+        # unpacked with the marker emcc writes, so emcc takes it as already fetched.
+        configurePhase = ''
+          runHook preConfigure
+          # Store sources are dated 1970, and a template zip cannot hold files before 1980.
+          find . -type f -exec touch -d @${toString (self.lastModified or 315532800)} {} +
+          cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+          export EM_CACHE="$TMPDIR/emscripten-cache"
+          mkdir -p "$EM_CACHE/ports/emdawnwebgpu"
+          unzip -q ${emdawnwebgpu} -d "$EM_CACHE/ports/emdawnwebgpu"
+          echo "${emdawnwebgpuUrl}" > "$EM_CACHE/ports/emdawnwebgpu/.emscripten_url"
+          runHook postConfigure
+        '';
+
+        buildPhase = ''
+          runHook preBuild
+          emcc --version | head -n 1 | tee "$TMPDIR/emcc-version"
+          scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs sconsFlags}
+          runHook postBuild
+        '';
+
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          ${webTemplateMarkers} bin/godot.web.template_release.double.wasm32.zip
+          runHook postCheck
+        '';
+
+        # The name the editor looks for in its export templates folder.
+        installPhase = ''
+          runHook preInstall
+          install -Dm644 bin/godot.web.template_release.double.wasm32.zip "$out/web_release.zip"
+          {
+            echo "assembled tree: ${self.rev or "dirty"}"
+            echo "emscripten: $(cat "$TMPDIR/emcc-version")"
+            echo "scons flags: ${lib.concatStringsSep " " sconsFlags}"
+            echo "renderer: WebGPU (emdawnwebgpu ${emdawnwebgpuVersion}); JSPI: yes; threads: yes"
+            echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
+          } > "$out/build-info.txt"
+          runHook postInstall
+        '';
+      };
     in
     {
+      packages.${system} = {
+        web-template-threads-double-webgpu = webTemplate;
+        default = webTemplate;
+      };
+
       checks.${system} = {
         # Planted: a template with only WebGL 2, or without godot-sandbox, must be refused; one with every
         # marker must pass.
