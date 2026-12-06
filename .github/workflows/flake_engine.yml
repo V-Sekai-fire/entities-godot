@@ -1,0 +1,102 @@
+# Assembles the engine from assembly.txt (pinned branches merged in this runner, nothing pushed back)
+# and builds the web export template with WebGPU from flake.nix. A push to dev/flake-engine also
+# attaches the template to a release tagged with the Go pseudo-version of the pushed commit, which
+# fixes the assembly list and so the assembled tree.
+name: flake engine
+
+on:
+  push:
+    branches: [dev/flake-engine]
+  pull_request:
+    branches: [dev/flake-engine]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  assembly:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: The list assembles, to the same tree twice
+        run: |
+          start=$(git rev-parse HEAD)
+          ./assemble.sh
+          first=$(git rev-parse 'HEAD^{tree}')
+          git reset -q --hard "$start"
+          ./assemble.sh
+          second=$(git rev-parse 'HEAD^{tree}')
+          if [ "$first" != "$second" ]; then
+            echo "error: the assembly gave $first, then $second" >&2
+            exit 1
+          fi
+      - name: "Planted: dev/double-release merged last must conflict"
+        run: |
+          git reset -q --hard "$GITHUB_SHA"
+          { grep -v -e '^#' -e double-release assembly.txt; grep double-release assembly.txt; } > "$RUNNER_TEMP/last.txt"
+          if ./assemble.sh "$RUNNER_TEMP/last.txt"; then
+            echo "error: the planted conflict merged" >&2
+            exit 1
+          fi
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - name: The web template check refuses a WebGL 2 template and one without godot-sandbox
+        run: nix build -L '.#checks.x86_64-linux.web-template-markers'
+
+  web-template:
+    needs: assembly
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Room for the toolchain and the build
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/local/share/boost && df -h /
+      - name: Assemble
+        run: ./assemble.sh
+      - uses: DeterminateSystems/determinate-nix-action@d807decd753207f0fad037e6bef17ded35c92b04 # v3.24.5
+      - name: Build
+        run: |
+          nix build -L '.#web-template-threads-double-webgpu'
+          mkdir -p out && cp -L result/* out/
+          cat out/build-info.txt
+          (cd out && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: web-template-threads-double-webgpu
+          path: out/
+          if-no-files-found: error
+      - name: Release tag
+        id: tag
+        run: |
+          echo "tag=v0.0.0-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S "$GITHUB_SHA")-${GITHUB_SHA:0:12}" >> "$GITHUB_OUTPUT"
+      # The job token is refused on POST /releases (runner.yml's Publish step), so an App token publishes.
+      - name: Mint a GitHub App token to publish with
+        if: github.event_name == 'push'
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ secrets.PERSONA_APP_ID }}
+          private-key: ${{ secrets.PERSONA_APP_PRIVATE_KEY }}
+          owner: V-Sekai-fire
+          repositories: ${{ github.event.repository.name }}
+      - name: Attach to the release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+              --title "$TAG" --notes "Engine assembled from assembly.txt at $GITHUB_SHA."
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber out/*
