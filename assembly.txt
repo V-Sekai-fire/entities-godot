@@ -1,0 +1,8 @@
+# The branches merged onto this branch to make the engine, in order, each pinned to a commit so the
+# assembled tree is the same on every run. A conflict fails the build; nothing resolves it here.
+# dev/double-release goes first: it fast-forwards over main, and last it conflicts in .gitignore.
+dev/double-release 1b68ef1b1819e918a9e73093a81ce8a616280fcd
+dev/glslang e1f678744276c3f1e154cf1dbbc74d32d14280f2
+dev/sandbox 2b203a2cb04af3333538efae0864cd9f8d48b1e2
+dev/platform-web f0b94517c5826a2b94420a308c1f979d715824a8
+dev/webgpu-rebase ce850161cacc7f4f88dc4c5530e3c9bc709031d1
