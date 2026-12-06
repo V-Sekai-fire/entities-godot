@@ -191,11 +191,28 @@ if platform in ("linuxbsd", "windows", "android"):
     if _scons_sdk and not _os.environ.get("VULKAN_SDK"):
         _os.environ["VULKAN_SDK"] = _scons_sdk
 
+    # The Android NDK ships glslc in shader-tools/<host>/; use it when GLSLC is not set, so the
+    # Android runners need no Vulkan SDK or shaderc.
+    if platform == "android" and not _os.environ.get("GLSLC"):
+        import glob as _glob
+
+        _ndk_roots = [_os.environ.get(_name, "") for _name in ("ANDROID_NDK_ROOT", "ANDROID_NDK_HOME")]
+        _ndk_roots += sorted(_glob.glob(_os.path.join(env.get("ANDROID_HOME", ""), "ndk", "*")), reverse=True)
+        for _ndk_root in filter(None, _ndk_roots):
+            _ndk_glslc = sorted(_glob.glob(_os.path.join(_ndk_root, "shader-tools", "*", "glslc*")))
+            if _ndk_glslc:
+                _os.environ["GLSLC"] = _ndk_glslc[0]
+                break
+
     # Generate shaders at SCons reading phase so hpp exists before compilation.
     # The backend must be compiled with the defines the shaders were generated with.
     backend_defines += generate_vulkan_shaders(_vk_abs, _vk_spv_dir, _vk_hpp)
 
-    backend_sources += [_vk_src + "ggml-vulkan.cpp", _vk_src + "ggml-vulkan-buffers.cpp", _vk_src + "ggml-vulkan-debug.cpp"]
+    backend_sources += [
+        _vk_src + "ggml-vulkan.cpp",
+        _vk_src + "ggml-vulkan-buffers.cpp",
+        _vk_src + "ggml-vulkan-debug.cpp",
+    ]
     backend_defines += ["GGML_USE_VULKAN"]
     all_inc += [_vk_abs]
 
