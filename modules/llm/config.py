@@ -1,5 +1,6 @@
 def can_build(env, platform):
-    return True
+    # The web code path does not compile against the vendored llama.cpp, and Android runners have no glslc.
+    return platform not in ("web", "android")
 
 
 def configure(env):
