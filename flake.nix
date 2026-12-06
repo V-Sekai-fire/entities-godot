@@ -156,6 +156,92 @@
         extraFlags = [ ];
       };
 
+      # GE-Proton from nixpkgs, patched to run inside a build: its prebuilt binaries expect a normal Linux
+      # filesystem layout, so autoPatchelf points the 64-bit side at nixpkgs libraries, and the 32-bit side
+      # (Proton still starts 32-bit helpers) gets 32-bit glibc by hand. The Windows builds run under it.
+      protonLibraries32 = with pkgs.pkgsi686Linux; [
+        glibc
+        stdenv.cc.cc.lib
+        freetype
+        fontconfig
+        gnutls
+        zlib
+        xorg.libX11
+        xorg.libXext
+        libGL
+        vulkan-loader
+      ];
+      proton = pkgs.stdenv.mkDerivation {
+        pname = "proton-patched";
+        version = pkgs.proton-ge-bin.version;
+        src = pkgs.proton-ge-bin.steamcompattool;
+        nativeBuildInputs = [
+          pkgs.autoPatchelfHook
+          pkgs.file
+          pkgs.patchelf
+        ];
+        buildInputs =
+          (with pkgs; [
+            stdenv.cc.cc.lib
+            freetype
+            fontconfig
+            libGL
+            vulkan-loader
+            xorg.libX11
+            xorg.libXext
+            xorg.libXcursor
+            xorg.libXi
+            xorg.libXrandr
+            xorg.libXrender
+            xorg.libXfixes
+            xorg.libXcomposite
+            gnutls
+            libunwind
+            sdl2-compat
+            zlib
+            libpulseaudio
+            alsa-lib
+            dbus
+            udev
+            wayland
+            libxkbcommon
+          ])
+          ++ protonLibraries32;
+        # Codec, network and GPU vendor libraries Proton carries for games; a headless run needs none.
+        autoPatchelfIgnoreMissingDeps = true;
+        dontConfigure = true;
+        dontBuild = true;
+        installPhase = "cp -rL files $out";
+        postFixup = ''
+          for f in $(find $out/lib/wine/i386-unix -type f); do
+            if file -b "$f" | grep -q 'ELF 32-bit'; then
+              if patchelf --print-interpreter "$f" > /dev/null 2>&1; then
+                patchelf --set-interpreter ${pkgs.pkgsi686Linux.glibc}/lib/ld-linux.so.2 "$f"
+              fi
+              patchelf --set-rpath "$out/lib/wine/i386-unix:$out/lib/i386-linux-gnu:${lib.makeLibraryPath protonLibraries32}" "$f" 2> /dev/null || true
+            fi
+          done
+        '';
+      };
+      # The environment a Windows program needs under Proton in a build: a prefix, a runtime directory,
+      # and the fonts and libraries Wine opens by name.
+      protonEnvironment = ''
+        export HOME="$TMPDIR/home" WINEPREFIX="$TMPDIR/wine" WINEDEBUG=-all XDG_RUNTIME_DIR="$TMPDIR/xdg"
+        mkdir -p "$HOME" "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+        export FONTCONFIG_FILE=${pkgs.makeFontsConf { fontDirectories = [ pkgs.dejavu_fonts ]; }}
+        export LD_LIBRARY_PATH=${
+          lib.makeLibraryPath [
+            pkgs.freetype
+            pkgs.pkgsi686Linux.freetype
+            pkgs.fontconfig.lib
+            pkgs.pkgsi686Linux.fontconfig.lib
+            pkgs.gnutls
+            pkgs.pkgsi686Linux.gnutls
+          ]
+        }
+        ${proton}/bin/wine wineboot --init > /dev/null 2>&1 || true
+      '';
+
       # A project that writes the engine's features and the classes the client needs, then quits.
       featureProject = pkgs.runCommand "feature-project" { } ''
         mkdir -p "$out"
@@ -188,14 +274,11 @@
       expectedFeatures = "double=true ELFScript=true WebTransportPeer=true";
 
       # The Windows template must be a 64-bit Windows program, double precision, with godot-sandbox and
-      # WebTransportPeer: it runs under Wine, next to the feature project, and reports them.
+      # WebTransportPeer: it runs under Proton, next to the feature project, and reports them.
       windowsTemplate =
         pkgs.runCommand "godot-windows-template-checked"
           {
-            nativeBuildInputs = [
-              pkgs.file
-              pkgs.wineWow64Packages.minimal
-            ];
+            nativeBuildInputs = [ pkgs.file ];
           }
           ''
             exe=${windowsTemplateBuild}/godot.windows.template_release.double.x86_64.exe
@@ -203,13 +286,12 @@
               echo "error: $exe is not a PE32+ x86-64 executable" >&2
               exit 1
             fi
-            export HOME="$TMPDIR/home" WINEPREFIX="$TMPDIR/wine" WINEDEBUG=-all
-            mkdir -p "$HOME" project
+            ${protonEnvironment}
+            mkdir -p project
             cp ${featureProject}/* project/
             cp ${windowsTemplateBuild}/*.exe project/
-            wineboot --init > /dev/null 2>&1 || true
             # An error dialog would wait for a click that never comes, so the run has a time limit.
-            (cd project && timeout 120 wine godot.windows.template_release.double.x86_64.console.exe --headless) > "$TMPDIR/wine.log" 2>&1 || true
+            (cd project && timeout 180 ${proton}/bin/wine godot.windows.template_release.double.x86_64.console.exe --headless) > "$TMPDIR/wine.log" 2>&1 || true
             if ! grep -qx '${expectedFeatures}' project/features.txt 2> /dev/null; then
               cat "$TMPDIR/wine.log" project/features.txt >&2 || true
               echo "error: the Windows template does not report ${expectedFeatures}" >&2
@@ -291,6 +373,7 @@
         web-template-threads-double-webgpu = webTemplate;
         windows-template-double = windowsTemplate;
         windows-editor-double = windowsEditor;
+        inherit proton;
         default = webTemplate;
       };
 
