@@ -1,4 +1,0 @@
-testTitle=SimpleExternalTest
-    testName=External
-    libraryName=c_workloads
-    workloadName=SimpleWorkload
