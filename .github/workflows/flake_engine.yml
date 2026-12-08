@@ -15,10 +15,11 @@ on:
 permissions:
   contents: read
 
-# One run per pull request or branch: a newer push cancels the older run, since a newer commit of
-# assembly.txt supersedes the older assembly and its release.
+# One run per branch, whatever pull request it is in (a branch moved to a new PR does not leave its old
+# run going): a newer push cancels the older run, since a newer commit of assembly.txt supersedes the older
+# assembly and its release.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref }}
   cancel-in-progress: true
 
 jobs:
