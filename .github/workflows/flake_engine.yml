@@ -58,6 +58,8 @@ jobs:
         run: |
           git checkout -q --detach "$GITHUB_SHA"
           nix build -L '.#checks.x86_64-linux.web-template-markers'
+      - name: The WebGL template check refuses a WebGPU-only template and one without HTTP3Client
+        run: nix build -L '.#checks.x86_64-linux.webgl-template-markers'
       # It reads the linker flag from the assembled platform/web/detect.py, so it runs on the assembled tree.
       - name: A threaded ThinLTO link works with the detect.py flag and fails without it
         run: |
@@ -72,6 +74,7 @@ jobs:
       matrix:
         output:
           - web-template-threads-double-webgpu
+          - web-template-nothreads-double-webgl
           - windows-template-double
           - windows-editor-double
     runs-on: ubuntu-24.04
