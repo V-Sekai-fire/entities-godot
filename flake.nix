@@ -507,7 +507,8 @@
               touch "$out"
             '';
 
-        # Planted: a WebGPU-only template, or one without HTTP3Client, must be refused as the WebGL template;
+        # Planted: a WebGPU-only template, one without HTTP3Client or one without a text server must be refused
+        # as the WebGL template;
         # one with every marker must pass.
         webgl-template-markers =
           pkgs.runCommand "webgl-template-markers" { nativeBuildInputs = [ pkgs.zip ]; }
@@ -520,13 +521,19 @@
                 exit 1
               fi
               echo 'canvas.getContext("webgl2")' > godot.js
-              echo 'ELFScript WebTransportPeer GDScript' > godot.wasm
+              echo 'ELFScript WebTransportPeer GDScript TextServerAdvanced' > godot.wasm
               zip -q nohttp3.zip godot.js godot.wasm
               if ${webglTemplateMarkers} nohttp3.zip; then
                 echo "error: a template without HTTP3Client passed" >&2
                 exit 1
               fi
               echo 'ELFScript WebTransportPeer GDScript HTTP3Client' > godot.wasm
+              zip -q notext.zip godot.js godot.wasm
+              if ${webglTemplateMarkers} notext.zip; then
+                echo "error: a template without a text server passed (it would draw no text)" >&2
+                exit 1
+              fi
+              echo 'ELFScript WebTransportPeer GDScript HTTP3Client TextServerAdvanced' > godot.wasm
               zip -q good.zip godot.js godot.wasm
               ${webglTemplateMarkers} good.zip
               touch "$out"
