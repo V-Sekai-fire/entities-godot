@@ -54,6 +54,13 @@
         "module_gdscript_enabled=yes"
         "module_http3_enabled=yes"
         "module_mbedtls_enabled=yes"
+        # Text: without a text server the engine falls back to the dummy one and draws no glyph at all
+        # (the cube sandbox's interface was blank on the web). The full (advanced) server, as the default
+        # engine has it: HarfBuzz shaping, ICU, BiDi and complex scripts, fonts through FreeType, and
+        # MSDF fonts.
+        "module_text_server_adv_enabled=yes"
+        "module_freetype_enabled=yes"
+        "module_msdfgen_enabled=yes"
       ];
 
       version = "0.0.0-${self.shortRev or "dirty"}";
@@ -378,7 +385,7 @@
         ${pkgs.gnugrep}/bin/grep -q "webgl2" "$js" || missing="$missing webgl2"
         wasm=$(mktemp)
         ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm > "$wasm"
-        for class in ELFScript WebTransportPeer GDScript HTTP3Client; do
+        for class in ELFScript WebTransportPeer GDScript HTTP3Client TextServerAdvanced; do
           ${pkgs.gnugrep}/bin/grep -aq "$class" "$wasm" || missing="$missing class($class)"
         done
         if [ -n "$missing" ]; then
@@ -397,7 +404,7 @@
           "webgpu=no"
         ]
         ++ clientModules;
-      # threads = false: any static host serves it. threads = true: it needs COOP/COEP (SharedArrayBuffer).
+      # Threaded: its host must send COOP/COEP (SharedArrayBuffer).
       webglTemplateFor =
         threads:
         let
@@ -457,12 +464,10 @@
             runHook postInstall
           '';
         };
-      webglTemplate = webglTemplateFor false;
       webglThreadsTemplate = webglTemplateFor true;
     in
     {
       packages.${system} = {
-        web-template-nothreads-double-webgl = webglTemplate;
         web-template-threads-double-webgl = webglThreadsTemplate;
         web-template-threads-double-webgpu = webTemplate;
         windows-template-double = windowsTemplate;
