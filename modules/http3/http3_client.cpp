@@ -36,6 +36,17 @@
 #include <h3zero.h>
 #endif
 
+#ifdef WEB_ENABLED
+extern "C" {
+extern int godot_h3_fetch_start(const char *p_url, int p_url_len);
+extern int godot_h3_fetch_state(int p_id);
+extern int godot_h3_fetch_status(int p_id);
+extern int godot_h3_fetch_body_size(int p_id);
+extern int godot_h3_fetch_body(int p_id, uint8_t *p_buffer, int p_buffer_max);
+extern void godot_h3_fetch_free(int p_id);
+}
+#endif
+
 static const char *_METHOD_NAMES[HTTP3Client::METHOD_MAX] = {
 	"GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS", "TRACE", "CONNECT", "PATCH"
 };
@@ -52,15 +63,23 @@ Error HTTP3Client::connect_to_host(const String &p_host, int p_port, Ref<TLSOpti
 	if (p_port == 0 || p_port < -1 || p_port > 65535) {
 		return ERR_INVALID_PARAMETER;
 	}
-	int port = (p_port == -1) ? 443 : p_port;
+	int port_to_use = (p_port == -1) ? 443 : p_port;
 	close();
+#ifdef WEB_ENABLED
+	// The browser opens and reuses its own connections; there is nothing to connect here.
+	(void)p_tls_options;
+	host = p_host;
+	port = port_to_use;
+	status = STATUS_CONNECTED;
+	return OK;
+#endif
 	quic.instantiate();
 	quic->set_alpn("h3");
 	if (p_tls_options.is_valid()) {
 		quic->set_tls_options(p_tls_options);
 	}
 	host = p_host;
-	Error err = quic->connect_to_host(p_host, port);
+	Error err = quic->connect_to_host(p_host, port_to_use);
 	if (err == ERR_CANT_RESOLVE) {
 		status = STATUS_CANT_RESOLVE;
 		return err;
@@ -75,6 +94,36 @@ Error HTTP3Client::connect_to_host(const String &p_host, int p_port, Ref<TLSOpti
 
 Error HTTP3Client::request(Method p_method, const String &p_url, const Vector<String> &p_headers,
 		const uint8_t *p_body, int p_body_size) {
+#ifdef WEB_ENABLED
+	if (status != STATUS_CONNECTED || host.is_empty()) {
+		return ERR_UNCONFIGURED;
+	}
+	if (p_method != METHOD_GET) {
+		return ERR_UNAVAILABLE;
+	}
+	(void)p_headers;
+	(void)p_body;
+	(void)p_body_size;
+	_web_fetch_free();
+	String web_path = p_url.is_empty() ? String("/") : p_url;
+	if (!web_path.begins_with("/")) {
+		web_path = "/" + web_path;
+	}
+	String web_url = "https://" + host + (port == 443 ? String() : ":" + itos(port)) + web_path;
+	CharString url_utf8 = web_url.utf8();
+	web_fetch_id = godot_h3_fetch_start(url_utf8.get_data(), url_utf8.length());
+	if (web_fetch_id <= 0) {
+		web_fetch_id = 0;
+		status = STATUS_CONNECTION_ERROR;
+		return ERR_CANT_CONNECT;
+	}
+	status = STATUS_REQUESTING;
+	response_code = 0;
+	response_body_length = -1;
+	response_headers.clear();
+	body_buffer.clear();
+	return OK;
+#endif
 	if (quic.is_null() || quic->get_status() != QUICClient::STATUS_CONNECTED) {
 		return ERR_UNCONFIGURED;
 	}
@@ -119,7 +168,19 @@ Error HTTP3Client::request_from_strings(Method p_method, const String &p_url,
 	return request(p_method, p_url, hdrs, p_body.ptr(), p_body.size());
 }
 
+#ifdef WEB_ENABLED
+void HTTP3Client::_web_fetch_free() {
+	if (web_fetch_id > 0) {
+		godot_h3_fetch_free(web_fetch_id);
+		web_fetch_id = 0;
+	}
+}
+#endif
+
 void HTTP3Client::close() {
+#ifdef WEB_ENABLED
+	_web_fetch_free();
+#endif
 	if (quic.is_valid()) {
 		quic->close();
 		quic.unref();
@@ -191,6 +252,32 @@ static String _ascii_from_bytes(const uint8_t *p_bytes, size_t p_length) {
 #endif // GODOT_QUIC_NATIVE_BACKEND
 
 Error HTTP3Client::poll() {
+#ifdef WEB_ENABLED
+	if (status != STATUS_REQUESTING || web_fetch_id == 0) {
+		return OK;
+	}
+	int state = godot_h3_fetch_state(web_fetch_id);
+	if (state == 0) {
+		return OK; // in flight
+	}
+	if (state < 0) {
+		_web_fetch_free();
+		status = STATUS_CONNECTION_ERROR;
+		return OK;
+	}
+	response_code = godot_h3_fetch_status(web_fetch_id);
+	int size = godot_h3_fetch_body_size(web_fetch_id);
+	body_buffer.resize(MAX(size, 0));
+	if (size > 0) {
+		godot_h3_fetch_body(web_fetch_id, body_buffer.ptrw(), size);
+	}
+	response_body_length = size;
+	response_headers.clear();
+	response_headers.push_back(vformat(":status: %d", response_code));
+	_web_fetch_free();
+	status = STATUS_BODY;
+	return OK;
+#endif
 	if (quic.is_null()) {
 		return ERR_UNCONFIGURED;
 	}
@@ -287,6 +374,12 @@ PackedByteArray HTTP3Client::read_response_body_chunk() {
 	// to poll() will refill body_buffer from newly-arrived DATA frames.
 	PackedByteArray out = body_buffer;
 	body_buffer.clear();
+#ifdef WEB_ENABLED
+	// The browser hands the whole body over at once; once it is read the client can request again.
+	if (status == STATUS_BODY) {
+		status = STATUS_CONNECTED;
+	}
+#endif
 	return out;
 }
 
