@@ -386,72 +386,84 @@
           exit 1
         fi
       '';
-      webglSconsFlags = [
-        "platform=web"
-        "target=template_release"
-        "threads=no"
-        "precision=double"
-        "production=yes"
-        "webgpu=no"
-      ]
-      ++ clientModules;
-      webglTemplate = pkgs.stdenv.mkDerivation {
-        pname = "godot-web-template-nothreads-double-webgl";
-        version = "0.0.0-${self.shortRev or "dirty"}";
-        src = self;
+      webglSconsFlags =
+        threads:
+        [
+          "platform=web"
+          "target=template_release"
+          "threads=${if threads then "yes" else "no"}"
+          "precision=double"
+          "production=yes"
+          "webgpu=no"
+        ]
+        ++ clientModules;
+      # threads = false: any static host serves it. threads = true: it needs COOP/COEP (SharedArrayBuffer).
+      webglTemplateFor =
+        threads:
+        let
+          zip = "godot.web.template_release.double.wasm32${if threads then "" else ".nothreads"}.zip";
+          installedName = if threads then "web_release.zip" else "web_nothreads_release.zip";
+        in
+        pkgs.stdenv.mkDerivation {
+          pname = "godot-web-template-${if threads then "threads" else "nothreads"}-double-webgl";
+          version = "0.0.0-${self.shortRev or "dirty"}";
+          src = self;
 
-        nativeBuildInputs = [
-          pkgs.emscripten
-          pkgs.scons
-          pkgs.python3
-          # SConstruct asks pkg-config about every platform while it reads the build files.
-          pkgs.pkg-config
-          pkgs.unzip
-        ];
-        enableParallelBuilding = true;
+          nativeBuildInputs = [
+            pkgs.emscripten
+            pkgs.scons
+            pkgs.python3
+            # SConstruct asks pkg-config about every platform while it reads the build files.
+            pkgs.pkg-config
+            pkgs.unzip
+          ];
+          enableParallelBuilding = true;
 
-        # The store cache is read only, and emcc writes the libraries it builds on demand.
-        configurePhase = ''
-          runHook preConfigure
-          # Store sources are dated 1970, and a template zip cannot hold files before 1980.
-          find . -type f -exec touch -d @${toString (self.lastModified or 315532800)} {} +
-          cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
-          export EM_CACHE="$TMPDIR/emscripten-cache"
-          runHook postConfigure
-        '';
+          # The store cache is read only, and emcc writes the libraries it builds on demand.
+          configurePhase = ''
+            runHook preConfigure
+            # Store sources are dated 1970, and a template zip cannot hold files before 1980.
+            find . -type f -exec touch -d @${toString (self.lastModified or 315532800)} {} +
+            cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+            export EM_CACHE="$TMPDIR/emscripten-cache"
+            runHook postConfigure
+          '';
 
-        buildPhase = ''
-          runHook preBuild
-          emcc --version | head -n 1 | tee "$TMPDIR/emcc-version"
-          scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs webglSconsFlags}
-          runHook postBuild
-        '';
+          buildPhase = ''
+            runHook preBuild
+            emcc --version | head -n 1 | tee "$TMPDIR/emcc-version"
+            scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs (webglSconsFlags threads)}
+            runHook postBuild
+          '';
 
-        doCheck = true;
-        checkPhase = ''
-          runHook preCheck
-          ${webglTemplateMarkers} bin/godot.web.template_release.double.wasm32.nothreads.zip
-          runHook postCheck
-        '';
+          doCheck = true;
+          checkPhase = ''
+            runHook preCheck
+            ${webglTemplateMarkers} bin/${zip}
+            runHook postCheck
+          '';
 
-        # The name the editor looks for in its export templates folder when threads are off.
-        installPhase = ''
-          runHook preInstall
-          install -Dm644 bin/godot.web.template_release.double.wasm32.nothreads.zip "$out/web_nothreads_release.zip"
-          {
-            echo "assembled tree: ${self.rev or "dirty"}"
-            echo "emscripten: $(cat "$TMPDIR/emcc-version")"
-            echo "scons flags: ${lib.concatStringsSep " " webglSconsFlags}"
-            echo "renderer: WebGL 2 (Compatibility); threads: no"
-            echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
-          } > "$out/build-info.txt"
-          runHook postInstall
-        '';
-      };
+          # The name the editor looks for in its export templates folder.
+          installPhase = ''
+            runHook preInstall
+            install -Dm644 bin/${zip} "$out/${installedName}"
+            {
+              echo "assembled tree: ${self.rev or "dirty"}"
+              echo "emscripten: $(cat "$TMPDIR/emcc-version")"
+              echo "scons flags: ${lib.concatStringsSep " " (webglSconsFlags threads)}"
+              echo "renderer: WebGL 2 (Compatibility); threads: ${if threads then "yes" else "no"}"
+              echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
+            } > "$out/build-info.txt"
+            runHook postInstall
+          '';
+        };
+      webglTemplate = webglTemplateFor false;
+      webglThreadsTemplate = webglTemplateFor true;
     in
     {
       packages.${system} = {
         web-template-nothreads-double-webgl = webglTemplate;
+        web-template-threads-double-webgl = webglThreadsTemplate;
         web-template-threads-double-webgpu = webTemplate;
         windows-template-double = windowsTemplate;
         windows-editor-double = windowsEditor;
