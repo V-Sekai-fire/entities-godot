@@ -54,6 +54,11 @@
         "module_gdscript_enabled=yes"
         "module_http3_enabled=yes"
         "module_mbedtls_enabled=yes"
+        # Text: without a text server the engine falls back to the dummy one and draws no glyph at all
+        # (the cube sandbox's interface was blank on the web). The fallback server reads TTF/OTF/WOFF2
+        # through FreeType.
+        "module_text_server_fb_enabled=yes"
+        "module_freetype_enabled=yes"
       ];
 
       version = "0.0.0-${self.shortRev or "dirty"}";
@@ -378,7 +383,7 @@
         ${pkgs.gnugrep}/bin/grep -q "webgl2" "$js" || missing="$missing webgl2"
         wasm=$(mktemp)
         ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm > "$wasm"
-        for class in ELFScript WebTransportPeer GDScript HTTP3Client; do
+        for class in ELFScript WebTransportPeer GDScript HTTP3Client TextServerFallback; do
           ${pkgs.gnugrep}/bin/grep -aq "$class" "$wasm" || missing="$missing class($class)"
         done
         if [ -n "$missing" ]; then
