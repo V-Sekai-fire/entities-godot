@@ -7,4 +7,4 @@ merge dev/glslang e1f678744276c3f1e154cf1dbbc74d32d14280f2
 merge dev/sandbox 2b203a2cb04af3333538efae0864cd9f8d48b1e2
 merge dev/platform-web cf091b24fb1b96d88af0c48041493799ef6a2374
 merge dev/webgpu-rebase ce850161cacc7f4f88dc4c5530e3c9bc709031d1
-merge dev/http3 b91e462eb1470404ce0f401137691bdc23cc6012
+merge dev/http3 e69364d8311b9a1d889047219e7a36f24009773c
