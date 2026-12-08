@@ -367,9 +367,91 @@
           runHook postInstall
         '';
       };
+      # The WebGL 2 web template: the cube sandbox's web client runs the Compatibility renderer, so it
+      # needs no WebGPU, no JSPI and no threads (a static page host serves it without COOP/COEP), and no
+      # shader baking. Same client modules and precision as every template.
+      webglTemplateMarkers = pkgs.writeShellScript "webgl-template-markers" ''
+        set -eu
+        js=$(mktemp)
+        ${pkgs.unzip}/bin/unzip -p "$1" godot.js > "$js"
+        missing=""
+        ${pkgs.gnugrep}/bin/grep -q "webgl2" "$js" || missing="$missing webgl2"
+        wasm=$(mktemp)
+        ${pkgs.unzip}/bin/unzip -p "$1" godot.wasm > "$wasm"
+        for class in ELFScript WebTransportPeer GDScript HTTP3Client; do
+          ${pkgs.gnugrep}/bin/grep -aq "$class" "$wasm" || missing="$missing class($class)"
+        done
+        if [ -n "$missing" ]; then
+          echo "error: $1 lacks:$missing" >&2
+          exit 1
+        fi
+      '';
+      webglSconsFlags = [
+        "platform=web"
+        "target=template_release"
+        "threads=no"
+        "precision=double"
+        "production=yes"
+        "webgpu=no"
+      ]
+      ++ clientModules;
+      webglTemplate = pkgs.stdenv.mkDerivation {
+        pname = "godot-web-template-nothreads-double-webgl";
+        version = "0.0.0-${self.shortRev or "dirty"}";
+        src = self;
+
+        nativeBuildInputs = [
+          pkgs.emscripten
+          pkgs.scons
+          pkgs.python3
+          # SConstruct asks pkg-config about every platform while it reads the build files.
+          pkgs.pkg-config
+          pkgs.unzip
+        ];
+        enableParallelBuilding = true;
+
+        # The store cache is read only, and emcc writes the libraries it builds on demand.
+        configurePhase = ''
+          runHook preConfigure
+          # Store sources are dated 1970, and a template zip cannot hold files before 1980.
+          find . -type f -exec touch -d @${toString (self.lastModified or 315532800)} {} +
+          cp -r --no-preserve=mode ${pkgs.emscripten}/share/emscripten/cache "$TMPDIR/emscripten-cache"
+          export EM_CACHE="$TMPDIR/emscripten-cache"
+          runHook postConfigure
+        '';
+
+        buildPhase = ''
+          runHook preBuild
+          emcc --version | head -n 1 | tee "$TMPDIR/emcc-version"
+          scons -j"$NIX_BUILD_CORES" ${lib.escapeShellArgs webglSconsFlags}
+          runHook postBuild
+        '';
+
+        doCheck = true;
+        checkPhase = ''
+          runHook preCheck
+          ${webglTemplateMarkers} bin/godot.web.template_release.double.wasm32.nothreads.zip
+          runHook postCheck
+        '';
+
+        # The name the editor looks for in its export templates folder when threads are off.
+        installPhase = ''
+          runHook preInstall
+          install -Dm644 bin/godot.web.template_release.double.wasm32.nothreads.zip "$out/web_nothreads_release.zip"
+          {
+            echo "assembled tree: ${self.rev or "dirty"}"
+            echo "emscripten: $(cat "$TMPDIR/emcc-version")"
+            echo "scons flags: ${lib.concatStringsSep " " webglSconsFlags}"
+            echo "renderer: WebGL 2 (Compatibility); threads: no"
+            echo "nixpkgs: ${nixpkgs.rev or "unknown"}"
+          } > "$out/build-info.txt"
+          runHook postInstall
+        '';
+      };
     in
     {
       packages.${system} = {
+        web-template-nothreads-double-webgl = webglTemplate;
         web-template-threads-double-webgpu = webTemplate;
         windows-template-double = windowsTemplate;
         windows-editor-double = windowsEditor;
@@ -405,6 +487,31 @@
               mattr=$(grep -o -- '-mattr=+atomics[^"]*' ${./platform/web/detect.py})
               em++ -O2 -pthread -flto=thin a.o b.o -o fixed.js -Xlinker -mllvm -Xlinker "$mattr"
               [ "$(node fixed.js)" = 3 ]
+              touch "$out"
+            '';
+
+        # Planted: a WebGPU-only template, or one without HTTP3Client, must be refused as the WebGL template;
+        # one with every marker must pass.
+        webgl-template-markers =
+          pkgs.runCommand "webgl-template-markers" { nativeBuildInputs = [ pkgs.zip ]; }
+            ''
+              echo 'navigator.gpu.requestAdapter()' > godot.js
+              echo 'ELFScript WebTransportPeer GDScript HTTP3Client' > godot.wasm
+              zip -q webgpu.zip godot.js godot.wasm
+              if ${webglTemplateMarkers} webgpu.zip; then
+                echo "error: a WebGPU-only template passed the WebGL 2 check" >&2
+                exit 1
+              fi
+              echo 'canvas.getContext("webgl2")' > godot.js
+              echo 'ELFScript WebTransportPeer GDScript' > godot.wasm
+              zip -q nohttp3.zip godot.js godot.wasm
+              if ${webglTemplateMarkers} nohttp3.zip; then
+                echo "error: a template without HTTP3Client passed" >&2
+                exit 1
+              fi
+              echo 'ELFScript WebTransportPeer GDScript HTTP3Client' > godot.wasm
+              zip -q good.zip godot.js godot.wasm
+              ${webglTemplateMarkers} good.zip
               touch "$out"
             '';
 
