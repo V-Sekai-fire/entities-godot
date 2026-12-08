@@ -75,6 +75,7 @@ jobs:
         output:
           - web-template-threads-double-webgpu
           - web-template-nothreads-double-webgl
+          - web-template-threads-double-webgl
           - windows-template-double
           - windows-editor-double
     runs-on: ubuntu-24.04
