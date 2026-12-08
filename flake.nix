@@ -397,7 +397,7 @@
           "webgpu=no"
         ]
         ++ clientModules;
-      # threads = false: any static host serves it. threads = true: it needs COOP/COEP (SharedArrayBuffer).
+      # Threaded: its host must send COOP/COEP (SharedArrayBuffer).
       webglTemplateFor =
         threads:
         let
@@ -457,12 +457,10 @@
             runHook postInstall
           '';
         };
-      webglTemplate = webglTemplateFor false;
       webglThreadsTemplate = webglTemplateFor true;
     in
     {
       packages.${system} = {
-        web-template-nothreads-double-webgl = webglTemplate;
         web-template-threads-double-webgl = webglThreadsTemplate;
         web-template-threads-double-webgpu = webTemplate;
         windows-template-double = windowsTemplate;
