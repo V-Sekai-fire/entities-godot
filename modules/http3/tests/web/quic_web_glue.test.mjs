@@ -216,3 +216,69 @@ test('a request on a bidirectional stream gets its reply on that stream', async 
 	glue.library.godot_wt_stream_close(id, stream_id);
 	assert.equal(glue.library.godot_wt_stream_available(id, stream_id), 0);
 });
+
+// HTTP3Client on the web: the browser runs the request with fetch(), as the cube sandbox page fetches
+// its discovery document before it opens WebTransport.
+function fake_fetch(reply) {
+	const calls = [];
+	globalThis.fetch = (url) => {
+		calls.push(url);
+		return new Promise((resolve, reject) => setTimeout(() => (reply.fail ? reject(new TypeError('network'))
+			: resolve({ status: reply.status, arrayBuffer: async () => new TextEncoder().encode(reply.body).buffer })), 5));
+	};
+	return calls;
+}
+
+function start_fetch(glue, url) {
+	const bytes = Buffer.from(url);
+	return glue.library.godot_h3_fetch_start(glue.memory.put(bytes), bytes.length);
+}
+
+test('an HTTP3Client request on the web is a browser fetch, with its status and whole body', async () => {
+	const glue = load_glue();
+	const body = '{"serverCertificateHashes":[{"algorithm":"sha-256","value":"wkvVgDq63s81gDhFIif-AmaFaWMYGWSFxo4sY2YlqU4"}]}';
+	const calls = fake_fetch({ status: 200, body });
+	const id = start_fetch(glue, 'https://zone.example.org/cert-hash');
+	assert.ok(id > 0, 'godot_h3_fetch_start returns a request id');
+	assert.deepEqual(calls, ['https://zone.example.org/cert-hash']);
+	assert.equal(glue.library.godot_h3_fetch_state(id), 0, 'in flight until the reply arrives');
+	await settle();
+	assert.equal(glue.library.godot_h3_fetch_state(id), 1);
+	assert.equal(glue.library.godot_h3_fetch_status(id), 200);
+	const size = glue.library.godot_h3_fetch_body_size(id);
+	assert.equal(size, Buffer.byteLength(body));
+	const buffer = glue.memory.alloc(size);
+	assert.equal(glue.library.godot_h3_fetch_body(id, buffer, size), size);
+	assert.equal(Buffer.from(glue.memory.heap.subarray(buffer, buffer + size)).toString(), body);
+	glue.library.godot_h3_fetch_free(id);
+	assert.equal(glue.library.godot_h3_fetch_state(id), -1, 'a freed request is gone');
+});
+
+test('a failed fetch reports -1, and a body copy never passes the buffer it is given', async () => {
+	const glue = load_glue();
+	fake_fetch({ fail: true });
+	const failed = start_fetch(glue, 'https://zone.example.org/cert-hash');
+	await settle();
+	assert.equal(glue.library.godot_h3_fetch_state(failed), -1);
+	assert.equal(glue.library.godot_h3_fetch_body_size(failed), 0);
+
+	fake_fetch({ status: 404, body: 'not here' });
+	const missing = start_fetch(glue, 'https://zone.example.org/nope');
+	await settle();
+	assert.equal(glue.library.godot_h3_fetch_status(missing), 404, 'an HTTP error is a reply, not a failure');
+	const buffer = glue.memory.alloc(8);
+	glue.memory.heap[buffer + 3] = 0xaa;
+	assert.equal(glue.library.godot_h3_fetch_body(missing, buffer, 3), 3);
+	assert.equal(glue.memory.heap[buffer + 3], 0xaa, 'no byte past the buffer is written');
+});
+
+test('planted: with no fetch in the page, a request fails at once', () => {
+	const glue = load_glue();
+	const saved = globalThis.fetch;
+	globalThis.fetch = undefined;
+	try {
+		assert.equal(start_fetch(glue, 'https://zone.example.org/cert-hash'), 0);
+	} finally {
+		globalThis.fetch = saved;
+	}
+});

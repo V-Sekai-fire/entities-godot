@@ -114,6 +114,13 @@ private:
 	size_t parse_cursor = 0;
 	bool headers_parsed = false;
 	PackedByteArray body_buffer; // decoded body bytes ready for read_response_body_chunk
+#ifdef WEB_ENABLED
+	// On the web the browser runs the request (quic_web_glue.js, godot_h3_fetch_*), as it runs
+	// WebTransport: a page cannot open raw QUIC. 0 = no request in flight.
+	int port = 443;
+	int web_fetch_id = 0;
+	void _web_fetch_free();
+#endif
 };
 
 VARIANT_ENUM_CAST(HTTP3Client::Status);

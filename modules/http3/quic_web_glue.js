@@ -14,6 +14,9 @@ const GodotWebTransport = {
 		MAX_QUEUED_DATAGRAMS: 256,
 		sessions: {},
 		next_session_id: 1,
+		// HTTP3Client requests the browser runs: id -> { state, status, body }.
+		fetches: {},
+		next_fetch_id: 1,
 
 		// The discovery document gives each hash as base64url text; the constructor takes bytes.
 		decode_base64url: function (p_text) {
@@ -329,6 +332,73 @@ const GodotWebTransport = {
 		if (stream.writer) {
 			stream.writer.abort().catch(function () {});
 		}
+	},
+
+	/*
+	 * HTTP3Client on the web: the browser runs the request with fetch(), as it runs WebTransport,
+	 * since a page cannot open raw QUIC. Returns a request ID (> 0), or 0 when fetch is missing.
+	 */
+	godot_h3_fetch_start__proxy: 'sync',
+	godot_h3_fetch_start__sig: 'iii',
+	godot_h3_fetch_start: function (p_url_ptr, p_url_len) {
+		if (typeof fetch !== 'function') {
+			return 0;
+		}
+		const url = UTF8ToString(p_url_ptr, p_url_len);
+		const id = GodotWebTransport.next_fetch_id++;
+		const request = { state: 0, status: 0, body: new Uint8Array(0) };
+		GodotWebTransport.fetches[id] = request;
+		fetch(url).then(function (p_response) {
+			request.status = p_response.status;
+			return p_response.arrayBuffer();
+		}).then(function (p_buffer) {
+			request.body = new Uint8Array(p_buffer);
+			request.state = 1;
+		}, function () {
+			request.state = -1;
+		});
+		return id;
+	},
+
+	// 0 in flight, 1 done, -1 failed or unknown.
+	godot_h3_fetch_state__proxy: 'sync',
+	godot_h3_fetch_state__sig: 'ii',
+	godot_h3_fetch_state: function (p_id) {
+		const request = GodotWebTransport.fetches[p_id];
+		return request ? request.state : -1;
+	},
+
+	godot_h3_fetch_status__proxy: 'sync',
+	godot_h3_fetch_status__sig: 'ii',
+	godot_h3_fetch_status: function (p_id) {
+		const request = GodotWebTransport.fetches[p_id];
+		return request ? request.status : 0;
+	},
+
+	godot_h3_fetch_body_size__proxy: 'sync',
+	godot_h3_fetch_body_size__sig: 'ii',
+	godot_h3_fetch_body_size: function (p_id) {
+		const request = GodotWebTransport.fetches[p_id];
+		return request && request.state === 1 ? request.body.length : 0;
+	},
+
+	// Copies at most p_buffer_max body bytes; returns how many.
+	godot_h3_fetch_body__proxy: 'sync',
+	godot_h3_fetch_body__sig: 'iiii',
+	godot_h3_fetch_body: function (p_id, p_buffer, p_buffer_max) {
+		const request = GodotWebTransport.fetches[p_id];
+		if (!request || request.state !== 1) {
+			return 0;
+		}
+		const count = Math.min(request.body.length, p_buffer_max);
+		HEAPU8.set(request.body.subarray(0, count), p_buffer);
+		return count;
+	},
+
+	godot_h3_fetch_free__proxy: 'sync',
+	godot_h3_fetch_free__sig: 'vi',
+	godot_h3_fetch_free: function (p_id) {
+		delete GodotWebTransport.fetches[p_id];
 	},
 
 	godot_wt_close__proxy: 'sync',
