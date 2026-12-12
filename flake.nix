@@ -465,6 +465,25 @@
           '';
         };
       webglThreadsTemplate = webglTemplateFor true;
+      # A shell for native Linux builds of any entities-godot branch (the assembled tree or a single dev/*
+      # branch checked out elsewhere): `nix develop <this flake> -c godot-scons target=editor`. godot-scons is
+      # scons with the Nix compiler wrapper's NIX_* variables passed through (SCons gives the compiler a clean
+      # environment) and a shared object cache, so a rebuild of any branch reuses what an earlier one compiled.
+      # The cache defaults to ~/.cache/entities-godot/scons; set GODOT_SCONS_CACHE to move it, or pass
+      # cache_path= yourself.
+      godotScons = pkgs.writeShellScriptBin "godot-scons" ''
+        cache="''${GODOT_SCONS_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/entities-godot/scons}"
+        mkdir -p "$cache"
+        exec scons platform=linuxbsd cache_path="$cache" \
+          import_env_vars="$(env | grep -o '^NIX_[A-Za-z0-9_]*' | paste -sd, -)" "$@"
+      '';
+      linuxShell = pkgs.mkShell {
+        packages = sconsTools ++ [
+          godotScons
+          # Wayland's protocol headers are generated at build time; without the scanner the build drops Wayland.
+          pkgs.wayland-scanner
+        ];
+      };
     in
     {
       packages.${system} = {
@@ -475,6 +494,8 @@
         inherit proton;
         default = webTemplate;
       };
+
+      devShells.${system}.default = linuxShell;
 
       checks.${system} = {
         # A thread_local read across two ThinLTO objects in a threaded build. nixpkgs' emscripten (LLVM 22)
