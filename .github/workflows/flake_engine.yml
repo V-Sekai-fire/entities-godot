@@ -1,15 +1,18 @@
 # Assembles the engine from assembly.txt (pinned branches merged in this runner, nothing pushed back)
 # and builds, one matrix job each, the web export template with WebGPU, the Windows template and the
-# Windows editor from flake.nix. A push to dev/flake-engine also attaches every build to one release
+# Windows editor from flake.nix. A push to main also attaches every build to one release
 # tagged with the Go pseudo-version of the pushed commit, which fixes the assembly list and so the
 # assembled tree.
 name: flake engine
 
+# main is the flake engine's branch (it was dev/flake-engine). merge_group: main merges through a merge queue,
+# which waits for these checks on the queued merge.
 on:
   push:
-    branches: [dev/flake-engine]
+    branches: [main]
   pull_request:
-    branches: [dev/flake-engine]
+    branches: [main]
+  merge_group:
   workflow_dispatch:
 
 permissions:
