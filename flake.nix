@@ -477,9 +477,30 @@
         exec scons platform=linuxbsd cache_path="$cache" \
           import_env_vars="$(env | grep -o '^NIX_[A-Za-z0-9_]*' | paste -sd, -)" "$@"
       '';
+      # godot-host runs a devshell-built Godot with a window: the binary uses nixpkgs' glibc, so it cannot find the
+      # host's GPU driver, Wayland or X11 libraries by itself. It links every host library except glibc's own into
+      # ~/.cache/entities-godot/host-libs (made once) and puts that folder on LD_LIBRARY_PATH. The host libraries
+      # need an older or equal glibc, which nixpkgs' newer one provides.
+      godotHost = pkgs.writeShellScriptBin "godot-host" ''
+        libs="''${XDG_CACHE_HOME:-$HOME/.cache}/entities-godot/host-libs"
+        if [ ! -d "$libs" ]; then
+          mkdir -p "$libs.tmp"
+          for f in /usr/lib64/lib*.so* /usr/lib/x86_64-linux-gnu/lib*.so*; do
+            [ -e "$f" ] || continue
+            case "''${f##*/}" in
+              libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libresolv.so*|libutil.so*|libnss_*|libanl.so*|libmvec.so*) continue ;;
+              libBrokenLocale.so*|libc_malloc_debug.so*|libthread_db.so*|libnsl.so*|libcrypt.so*|libgcc_s.so*|libstdc++.so*) continue ;;
+            esac
+            ln -sf "$f" "$libs.tmp/"
+          done
+          mv "$libs.tmp" "$libs"
+        fi
+        LD_LIBRARY_PATH="$libs''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$@"
+      '';
       linuxShell = pkgs.mkShell {
         packages = sconsTools ++ [
           godotScons
+          godotHost
           # Wayland's protocol headers are generated at build time; without the scanner the build drops Wayland.
           pkgs.wayland-scanner
         ];
