@@ -465,6 +465,46 @@
           '';
         };
       webglThreadsTemplate = webglTemplateFor true;
+      # A shell for native Linux builds of any entities-godot branch (the assembled tree or a single dev/*
+      # branch checked out elsewhere): `nix develop <this flake> -c godot-scons target=editor`. godot-scons is
+      # scons with the Nix compiler wrapper's NIX_* variables passed through (SCons gives the compiler a clean
+      # environment) and a shared object cache, so a rebuild of any branch reuses what an earlier one compiled.
+      # The cache defaults to ~/.cache/entities-godot/scons; set GODOT_SCONS_CACHE to move it, or pass
+      # cache_path= yourself.
+      godotScons = pkgs.writeShellScriptBin "godot-scons" ''
+        cache="''${GODOT_SCONS_CACHE:-''${XDG_CACHE_HOME:-$HOME/.cache}/entities-godot/scons}"
+        mkdir -p "$cache"
+        exec scons platform=linuxbsd cache_path="$cache" \
+          import_env_vars="$(env | grep -o '^NIX_[A-Za-z0-9_]*' | paste -sd, -)" "$@"
+      '';
+      # godot-host runs a devshell-built Godot with a window: the binary uses nixpkgs' glibc, so it cannot find the
+      # host's GPU driver, Wayland or X11 libraries by itself. It links every host library except glibc's own into
+      # ~/.cache/entities-godot/host-libs (made once) and puts that folder on LD_LIBRARY_PATH. The host libraries
+      # need an older or equal glibc, which nixpkgs' newer one provides.
+      godotHost = pkgs.writeShellScriptBin "godot-host" ''
+        libs="''${XDG_CACHE_HOME:-$HOME/.cache}/entities-godot/host-libs"
+        if [ ! -d "$libs" ]; then
+          mkdir -p "$libs.tmp"
+          for f in /usr/lib64/lib*.so* /usr/lib/x86_64-linux-gnu/lib*.so*; do
+            [ -e "$f" ] || continue
+            case "''${f##*/}" in
+              libc.so*|libm.so*|libpthread.so*|libdl.so*|librt.so*|libresolv.so*|libutil.so*|libnss_*|libanl.so*|libmvec.so*) continue ;;
+              libBrokenLocale.so*|libc_malloc_debug.so*|libthread_db.so*|libnsl.so*|libcrypt.so*|libgcc_s.so*|libstdc++.so*) continue ;;
+            esac
+            ln -sf "$f" "$libs.tmp/"
+          done
+          mv "$libs.tmp" "$libs"
+        fi
+        LD_LIBRARY_PATH="$libs''${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "$@"
+      '';
+      linuxShell = pkgs.mkShell {
+        packages = sconsTools ++ [
+          godotScons
+          godotHost
+          # Wayland's protocol headers are generated at build time; without the scanner the build drops Wayland.
+          pkgs.wayland-scanner
+        ];
+      };
     in
     {
       packages.${system} = {
@@ -475,6 +515,8 @@
         inherit proton;
         default = webTemplate;
       };
+
+      devShells.${system}.default = linuxShell;
 
       checks.${system} = {
         # A thread_local read across two ThinLTO objects in a threaded build. nixpkgs' emscripten (LLVM 22)
