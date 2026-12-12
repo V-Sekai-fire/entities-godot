@@ -324,6 +324,9 @@ static void _unpack_manifold(
 	r_mesh_merge->has_colors = p_layout.colors;
 	r_mesh_merge->skin_bones = p_layout.skin_bones;
 	r_mesh_merge->skin_weights.clear();
+	if (mesh.triVerts.empty()) {
+		return; // An empty result (an intersection that shares no volume) has no property columns to check.
+	}
 	// Attributes are only read when the mesh really has the columns, which is so unless Manifold dropped them.
 	const bool read_attributes = int(mesh.numProp) == p_layout.stride();
 	ERR_FAIL_COND_MSG(!read_attributes && (p_layout.uv2 || p_layout.colors || channels > 0), "Manifold returned a different number of vertex properties than CSG packed.");
